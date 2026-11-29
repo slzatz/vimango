@@ -206,7 +206,20 @@ That is why step 3 checks the commit rather than trusting the build.
 `undefined: thisBinaryRequiresBuildTagFts5` means `--tags=fts5` was left off.
 
 `heic_worker` (HEIC image decoding) did not change. If `ls ~/vimango/heic_worker`
-shows it, leave it.
+shows it, leave it. If it says `No such file or directory`, build it — it is
+not in the repo, so a Mac that never built it has none, and every HEIC image
+(iPhone photos) in a note or deck fails to load with `heic_worker missing or
+failed to start`. It needs libheif (`brew install libheif pkgconf`):
+
+```bash
+cd ~/vimango/cmd/heic_worker
+SDKROOT=$(xcrun --sdk macosx --show-sdk-path) CGO_ENABLED=1 go build -o ../../heic_worker
+cd ~/vimango
+```
+
+The `ld: warning: ignoring duplicate libraries: '-lheif'` it prints is
+harmless. Nothing needs restarting: vimango starts the worker the first time
+it meets a HEIC image.
 
 Optional, about ten seconds — the test suite, which exercises the new
 `libvim.a`:
