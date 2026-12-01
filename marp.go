@@ -45,6 +45,15 @@ import (
 // CSS must not leak because the frontmatter holds a YAML comment.
 var marpDeckRe = regexp.MustCompile(`(?m)^marp:[ \t]+true[ \t]*(?:#.*)?\r?$`)
 
+// marpDeckMeta is in the <head> of a --render-html page whose note is a deck,
+// and in no other page: the host's way to know, without a frontmatter parser
+// of its own, that the note is a deck (vimango_hybrid shows its slides in
+// the preview pane instead). The rule is isMarpDeck's alone. It sits ahead of
+// <title>, where nothing from the note can come before it, so a host may look
+// for it in the head only and a note quoting it in its text is not mistaken
+// for one.
+const marpDeckMeta = `<meta name="vimango-marp-deck" content="true">`
+
 // isMarpDeck reports whether a block frontmatter.Split returned makes its
 // note a Marp deck.
 func isMarpDeck(frontmatter string) bool {

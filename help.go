@@ -134,7 +134,9 @@ OPTIONS:
         Render the note with the given database id as a standalone HTML
         document on stdout and exit. Headless (no terminal UI); intended
         for host applications embedding a preview pane. Google Drive
-        images are inlined as data URIs when Drive is configured.
+        images are inlined as data URIs when Drive is configured. A Marp
+        deck (frontmatter with marp: true) has
+        <meta name="vimango-marp-deck" content="true"> in its <head>.
 
     --render-markdown <id>
         Print the markdown of the note with the given database id on

@@ -39,6 +39,34 @@ func TestIsMarpDeck(t *testing.T) {
 	}
 }
 
+// A deck's page says so in its head, for the host (marpDeckMeta); no other
+// page does, whatever its text holds.
+func TestMarpDeckMeta(t *testing.T) {
+	quoted := "`" + marpDeckMeta + "`\n\n" + marpDeckMeta + "\n"
+	for note, want := range map[string]bool{
+		"---\nmarp: true\n---\n# Slide\n":                    true,
+		"---\ntheme: gaia\nmarp: true # a deck\n---\n":       true,
+		"---\n# a comment Parse declines\nmarp: true\n---\n": true,
+		"---\nmarp: false\n---\n# Slide\n":                   false,
+		"---\nmetadata:\n  marp: true\n---\n":                false,
+		"marp: true\n\n# Not frontmatter\n":                  false,
+		"# A note about decks\n\n" + quoted:                  false,
+		"---\nmarp: true\n---\n" + quoted:                    true,
+	} {
+		out, err := htmlRenderer{}.render("t", note)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := out[:strings.Index(out, "</head>")]
+		if got := strings.Contains(head, marpDeckMeta); got != want {
+			t.Errorf("%q: deck meta in head = %v, want %v", note, got, want)
+		}
+		if n := strings.Count(head, "vimango-marp-deck"); n > 1 {
+			t.Errorf("%q: deck meta %d times in head", note, n)
+		}
+	}
+}
+
 // Which comments are directives. Each was given to marp-cli 4.5.1: a nil here
 // is a comment it read as presenter notes.
 func TestMarpDirectives(t *testing.T) {

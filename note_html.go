@@ -126,10 +126,11 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 	body := markdownContent
 	var frontmatterCard string
 	var extensions []goldmark.Extender
+	var isDeck bool
 	if fm, rest, ok := frontmatter.Split(markdownContent); ok {
 		// A deck's instructions to Marp are labels, and its CSS stays
 		// out of this page (marp.go).
-		if isMarpDeck(fm) {
+		if isDeck = isMarpDeck(fm); isDeck {
 			extensions = append(extensions, marpExtension{})
 		}
 		if entries := frontmatter.Parse(fm); entries != nil {
@@ -152,7 +153,8 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.Title}}</title>
+    {{if .IsDeck}}` + marpDeckMeta + `
+    {{end}}<title>{{.Title}}</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -753,13 +755,17 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 	err = tmpl.Execute(&buf, struct {
 		Title      string
 		ShowTitle  bool
+		IsDeck     bool
 		Content    template.HTML
 		Accent     template.CSS
 		CodeAccent template.CSS
 	}{
 		Title:     title,
 		ShowTitle: r.showTitle,
-		Content:   template.HTML(htmlContent),
+		// The host's cue that this note is a deck, so it can show the
+		// slides instead (marpDeckMeta).
+		IsDeck:  isDeck,
+		Content: template.HTML(htmlContent),
 		// template.CSS is safe here: accents only returns
 		// regex-validated hex or fixed keywords.
 		Accent:     template.CSS(accent),
