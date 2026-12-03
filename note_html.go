@@ -126,13 +126,15 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 	body := markdownContent
 	var frontmatterCard string
 	var extensions []goldmark.Extender
-	var isDeck bool
+	var isDeck, isMap bool
 	if fm, rest, ok := frontmatter.Split(markdownContent); ok {
 		// A deck's instructions to Marp are labels, and its CSS stays
 		// out of this page (marp.go).
 		if isDeck = isMarpDeck(fm); isDeck {
 			extensions = append(extensions, marpExtension{})
 		}
+		// A note can be shown one way: the one that is both is a deck.
+		isMap = !isDeck && isMarkmap(fm)
 		if entries := frontmatter.Parse(fm); entries != nil {
 			frontmatterCard, body = frontmatterHTML(entries), rest
 		}
@@ -154,6 +156,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {{if .IsDeck}}` + marpDeckMeta + `
+    {{end}}{{if .IsMap}}` + markmapMeta + `
     {{end}}<title>{{.Title}}</title>
     <style>
         body {
@@ -756,6 +759,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 		Title      string
 		ShowTitle  bool
 		IsDeck     bool
+		IsMap      bool
 		Content    template.HTML
 		Accent     template.CSS
 		CodeAccent template.CSS
@@ -764,7 +768,9 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 		ShowTitle: r.showTitle,
 		// The host's cue that this note is a deck, so it can show the
 		// slides instead (marpDeckMeta).
-		IsDeck:  isDeck,
+		IsDeck: isDeck,
+		// And that it is a markmap, so it can show the map (markmapMeta).
+		IsMap:   isMap,
 		Content: template.HTML(htmlContent),
 		// template.CSS is safe here: accents only returns
 		// regex-validated hex or fixed keywords.

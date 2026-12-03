@@ -1952,3 +1952,17 @@ repositories:
   `TestRenderHTMLAccents` took any `display: none` in the page for its
   injected one; it looks for the whole injected text now.
   Tests: `marp_test.go`.
+
+## 2026-12-03
+
+- **`--render-html` marks a markmap in its head** (`markmap.go`). hybrid
+  shows a note meant as a mind map as the map, drawn by the markmap CLI
+  (@markmap/cli 1.1.2), in every preview, as it shows a Marp deck as its
+  slides. Which notes is decided here, as for a deck: a top-level `markmap`
+  key in the frontmatter, which is where markmap reads a map's options, so
+  `markmap:` above them or `markmap: true` for none, and `markmap: false`
+  for a note that is not one. The page then has
+  `<meta name="vimango-markmap" content="true">` ahead of `<title>`. A note
+  with `marp: true` as well is a deck and marked only as that. Nothing else
+  in the page changes; `--render-markdown` is not involved (a map is given
+  the row's body, with no images). Tests: `markmap_test.go`.

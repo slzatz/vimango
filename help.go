@@ -136,7 +136,9 @@ OPTIONS:
         for host applications embedding a preview pane. Google Drive
         images are inlined as data URIs when Drive is configured. A Marp
         deck (frontmatter with marp: true) has
-        <meta name="vimango-marp-deck" content="true"> in its <head>.
+        <meta name="vimango-marp-deck" content="true"> in its <head>, and
+        a markmap (frontmatter with a markmap: key) has
+        <meta name="vimango-markmap" content="true">.
 
     --render-markdown <id>
         Print the markdown of the note with the given database id on
