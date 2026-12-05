@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"image"
+	_ "image/gif" // for image.DecodeConfig: the cache may hold one
 	"image/jpeg"
 	"image/png"
 	"log"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/slzatz/vimango/internal/frontmatter"
@@ -141,7 +144,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 	}
 
 	// Pre-process markdown to handle Google Drive images
-	processedMarkdown, err := r.inlineImages(body, imagePlaceholderHTML)
+	processedMarkdown, err := r.inlineImages(body, markdownImage, imagePlaceholderHTML)
 	if err != nil {
 		return "", fmt.Errorf("failed to preprocess markdown images: %v", err)
 	}
@@ -847,9 +850,118 @@ var markdownEscaper = strings.NewReplacer(
 // render (--render-markdown): the text as it is stored, frontmatter and all,
 // except that each Google Drive image is the image itself. Still
 // ![alt](...), so whatever the alt text means to the reader -- Marp's "bg",
-// "w:300" -- it still means.
-func (r htmlRenderer) markdown(note string) (string, error) {
-	return r.inlineImages(note, imagePlaceholderMarkdown)
+// "w:300" -- it still means. With imageTags (--image-tags) each is an <img>
+// tag with its size instead (imageTag), for a reader that lays the page out
+// before its images load.
+func (r htmlRenderer) markdown(note string, imageTags bool) (string, error) {
+	if imageTags {
+		return r.inlineImages(note, imageTag, imagePlaceholderMarkdown)
+	}
+	return r.inlineImages(note, markdownImage, imagePlaceholderMarkdown)
+}
+
+// markdownImage is an inlined image as markdown: the alt text as written,
+// the data URI where the Drive address was.
+func markdownImage(altText, dataURI string) string {
+	return "![" + altText + "](" + dataURI + ")"
+}
+
+// imageTagWidth is how wide an image is in an <img> tag (--image-tags) whose
+// alt text gives no size, unless the image itself is narrower. A node of a
+// mind map, which is what asks for tags, is a few words wide; the cache holds
+// its images at up to 800px.
+const imageTagWidth = 240
+
+// imageSizeRe is a size among the words of an alt text, as Marp writes one:
+// w:300, width:300, h:200, height:200, with or without px.
+var imageSizeRe = regexp.MustCompile(`^(w|width|h|height):([0-9]+)(?:px)?$`)
+
+// imageTag is an inlined image as an HTML tag that says how large it is
+// drawn:
+//
+//	<img src="data:..." width="240" height="180" alt="a photo">
+//
+// for --render-markdown --image-tags. A page that measures its text before
+// its images have loaded -- markmap's, in WebKit -- gives an image with no
+// size the room of an empty one, and width and height are what it can know
+// in time. An <img> rather than ![alt](...) because markdown has nowhere to
+// put them.
+//
+// The size is the alt text's, in the words Marp reads there (imageSizeRe):
+// "w:300" is 300 wide and as tall as the image's shape makes that, "h:200"
+// the other way round, both together exactly that. With neither it is
+// imageTagWidth wide, or its own width if that is less. The size words are
+// taken out of the alt text; the rest of it is the tag's alt.
+//
+// An image whose own size cannot be read (not one image.DecodeConfig knows)
+// gets the width alone, and the page works the height out late.
+func imageTag(altText, dataURI string) string {
+	var width, height int
+	var words []string
+	for _, word := range strings.Fields(altText) {
+		m := imageSizeRe.FindStringSubmatch(word)
+		if m == nil {
+			words = append(words, word)
+			continue
+		}
+		// Too many digits for an int is no size, and no alt text either.
+		n, _ := strconv.Atoi(m[2])
+		if m[1][0] == 'w' {
+			width = n
+		} else {
+			height = n
+		}
+	}
+
+	if natural, ok := dataURISize(dataURI); ok {
+		switch {
+		case width > 0 && height > 0:
+		case width > 0:
+			height = scaled(natural.Height, width, natural.Width)
+		case height > 0:
+			width = scaled(natural.Width, height, natural.Height)
+		default:
+			width = min(natural.Width, imageTagWidth)
+			height = scaled(natural.Height, width, natural.Width)
+		}
+	} else if width == 0 && height == 0 {
+		width = imageTagWidth
+	}
+
+	var b strings.Builder
+	b.Grow(len(dataURI) + len(altText) + 64)
+	b.WriteString(`<img src="`)
+	b.WriteString(template.HTMLEscapeString(dataURI))
+	b.WriteString(`"`)
+	if width > 0 {
+		fmt.Fprintf(&b, ` width="%d"`, width)
+	}
+	if height > 0 {
+		fmt.Fprintf(&b, ` height="%d"`, height)
+	}
+	fmt.Fprintf(&b, ` alt="%s">`, template.HTMLEscapeString(strings.Join(words, " ")))
+	return b.String()
+}
+
+// scaled is n*num/den to the nearest whole number, and at least 1: a side of
+// an image drawn at another size.
+func scaled(n, num, den int) int {
+	return max(1, (n*num+den/2)/den)
+}
+
+// dataURISize is the pixel size of the image in a base64 data URI, read from
+// its header: the decoder stops there, so a photo is not decoded to be
+// measured.
+func dataURISize(dataURI string) (image.Config, bool) {
+	_, payload, found := strings.Cut(dataURI, ";base64,")
+	if !found {
+		return image.Config{}, false
+	}
+	config, _, err := image.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(payload)))
+	if err != nil || config.Width <= 0 || config.Height <= 0 {
+		return image.Config{}, false
+	}
+	return config, true
 }
 
 // driveImageRegex is a Google Drive image in markdown, in either form a note
@@ -860,10 +972,15 @@ var driveImageRegex = regexp.MustCompile(`!\[([^\]]*)\]\(((?:https://drive\.goog
 // inlineImages replaces each Google Drive image in the markdown with the image
 // itself, as a data URI, before the conversion to HTML: from the cache, or
 // downloaded and then cached. One that cannot be had becomes a placeholder
-// that says why, in the form the caller's output can carry. One that markdown
-// shows as text -- in a code span or block, or raw HTML -- is left as typed
+// that says why, in the form the caller's output can carry, and one that can
+// is written by inlined: markdownImage, or imageTag. One that markdown shows
+// as text -- in a code span or block, or raw HTML -- is left as typed
 // (imagesToInline).
-func (r htmlRenderer) inlineImages(markdown string, placeholder func(altText string, err error) string) (string, error) {
+func (r htmlRenderer) inlineImages(
+	markdown string,
+	inlined func(altText, dataURI string) string,
+	placeholder func(altText string, err error) string,
+) (string, error) {
 	images := imagesToInline(markdown)
 	if len(images) == 0 {
 		return markdown, nil
@@ -882,7 +999,7 @@ func (r htmlRenderer) inlineImages(markdown string, placeholder func(altText str
 			b.WriteString(placeholder(img.alt, err))
 			continue
 		}
-		fmt.Fprintf(&b, "![%s](%s)", img.alt, dataURI)
+		b.WriteString(inlined(img.alt, dataURI))
 	}
 	b.WriteString(markdown[last:])
 	return b.String(), nil

@@ -41,7 +41,7 @@ func main() {
 	// --render-markdown <id>, headless too: print the note's markdown with
 	// its Google Drive images inlined, and exit.
 	if id := DetermineRenderMarkdown(os.Args); id != -1 {
-		os.Exit(RunRenderMarkdown(id))
+		os.Exit(RunRenderMarkdown(id, DetermineImageTags(os.Args)))
 	}
 
 	// --refresh-images <id>, headless: download the note's Drive images

@@ -35,6 +35,18 @@ func DetermineTitle(args []string) bool {
 	return false
 }
 
+// DetermineImageTags reports whether --image-tags was given: with
+// --render-markdown, write each Google Drive image as an <img> tag with its
+// width and height (imageTag) instead of as ![alt](...).
+func DetermineImageTags(args []string) bool {
+	for _, arg := range args {
+		if arg == "--image-tags" {
+			return true
+		}
+	}
+	return false
+}
+
 // DetermineRenderHTML returns the note id passed to --render-html, or -1 if
 // the flag is absent. ValidateArgs has already guaranteed the value is
 // present and numeric.
@@ -145,21 +157,22 @@ func driveForRender(stderr io.Writer) (images driveImages, cache *ImageCache) {
 // show its pictures -- each Google Drive image replaced by the image itself,
 // as a data URI -- and returns a process exit code. Headless, as
 // RunRenderHTML is, and for a host that hands the note to a markdown tool of
-// its own: the hybrid app's slides, which are Marp's.
-func RunRenderMarkdown(id int) int {
+// its own: the hybrid app's slides, which are Marp's, and with imageTags its
+// mind maps, which are markmap's.
+func RunRenderMarkdown(id int, imageTags bool) int {
 	// as in RunRenderHTML: the HEIC worker outlives this process unless
 	// it is killed, on a normal exit and on a signal alike
 	defer ShutdownHEICDecoder()
 	killHEICWorkerOnSignal()
 
-	return renderNoteMarkdown(id, os.Stdout, os.Stderr)
+	return renderNoteMarkdown(id, imageTags, os.Stdout, os.Stderr)
 }
 
 // renderNoteMarkdown is --render-markdown itself: the note's text on stdout,
 // changed only where a Google Drive image was (htmlRenderer.markdown), with
 // anything that went wrong on stderr and in the exit code it returns. Like
 // renderNote, it builds no App.
-func renderNoteMarkdown(id int, stdout, stderr io.Writer) int {
+func renderNoteMarkdown(id int, imageTags bool, stdout, stderr io.Writer) int {
 	config, err := loadConfig("config.json")
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: could not open databases: %v\n", err)
@@ -181,7 +194,7 @@ func renderNoteMarkdown(id int, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	markdown, err := r.markdown(note)
+	markdown, err := r.markdown(note, imageTags)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: could not render note %d: %v\n", id, err)
 		return 1

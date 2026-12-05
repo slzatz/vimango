@@ -223,7 +223,7 @@ func TestMarpSyntaxInCodeAndInOtherNotes(t *testing.T) {
 // --render-markdown is what Marp reads, so the instructions must reach it.
 func TestRenderMarkdownKeepsMarpInstructions(t *testing.T) {
 	note := "---\nmarp: true\n---\n<!-- _class: a -->\n\n<style scoped>\nh1 {}\n</style>\n"
-	if got, err := (htmlRenderer{}).markdown(note); err != nil || got != note {
+	if got, err := (htmlRenderer{}).markdown(note, false); err != nil || got != note {
 		t.Errorf("markdown() = %q, %v", got, err)
 	}
 }

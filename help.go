@@ -26,6 +26,7 @@ var validFlags = map[string]bool{
 	"--migrate":        true, // bring this machine's vimango.db up to date, report, and exit
 	"--wiki-links":     true, // with --render-html: emit [[refs]] as clickable anchors
 	"--title":          true, // with --render-html: put the note's title at the top as an <h1>
+	"--image-tags":     true, // with --render-markdown: each Drive image as an <img> with its size
 }
 
 // ValidateArgs checks that every argument in args[1:] is a recognized flag.
@@ -147,6 +148,15 @@ OPTIONS:
         note to a markdown tool of its own (slides made with Marp), which
         cannot read a gdrive: address. An image that cannot be had
         becomes a line of text saying so.
+
+    --image-tags
+        With --render-markdown, write each Google Drive image as an HTML
+        tag that gives its size, <img src="..." width="240" height="180"
+        alt="...">, instead of as ![alt](...). For a reader that lays its
+        page out before its images load (a mind map made with markmap).
+        The size is the alt text's, as Marp writes one: w:300 or h:200,
+        the other side following the image's shape. With neither, 240
+        wide, or the image's own width if that is less.
 
     --refresh-images <id>
         Download the Google Drive images of the note with the given

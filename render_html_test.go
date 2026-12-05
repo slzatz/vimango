@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -247,7 +250,7 @@ func TestRenderMarkdown(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	if code := renderNoteMarkdown(id, &stdout, &stderr); code != 0 {
+	if code := renderNoteMarkdown(id, false, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code %d; stderr: %s", code, stderr.String())
 	}
 	if app != nil {
@@ -267,7 +270,7 @@ func TestRenderMarkdown(t *testing.T) {
 
 	// a note with no text is no error, and no output
 	stdout.Reset()
-	if code := renderNoteMarkdown(renderWorkspace(t, "", "Empty", ""), &stdout, &stderr); code != 0 || stdout.Len() != 0 {
+	if code := renderNoteMarkdown(renderWorkspace(t, "", "Empty", ""), false, &stdout, &stderr); code != 0 || stdout.Len() != 0 {
 		t.Errorf("an empty note: exit %d, stdout %q", code, stdout.String())
 	}
 }
@@ -278,7 +281,7 @@ func TestRenderMarkdownFailures(t *testing.T) {
 	id := renderWorkspace(t, "", "A title", "text")
 	run := func(id int) (code int, out, errs string) {
 		var stdout, stderr bytes.Buffer
-		code = renderNoteMarkdown(id, &stdout, &stderr)
+		code = renderNoteMarkdown(id, false, &stdout, &stderr)
 		return code, stdout.String(), stderr.String()
 	}
 	if code, out, errs := run(id + 1000); code != 1 || out != "" || !strings.Contains(errs, "no note with id") {
@@ -289,6 +292,83 @@ func TestRenderMarkdownFailures(t *testing.T) {
 	}
 	if code, out, errs := run(id); code != 1 || out != "" || !strings.Contains(errs, "could not open databases") {
 		t.Errorf("no config.json: exit %d, stdout %q, stderr %q", code, out, errs)
+	}
+}
+
+// --render-markdown --image-tags is the same text with each Drive image an
+// <img> tag that says how large it is drawn, for a page that lays itself out
+// before its images load (markmap's, in WebKit). The size is the alt text's,
+// in Marp's words, or 240 wide; the height follows the image's shape.
+func TestRenderMarkdownImageTags(t *testing.T) {
+	pngURI := func(width, height int) string {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+			t.Fatal(err)
+		}
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	}
+	wide, small := pngURI(800, 600), pngURI(64, 48)
+	const unreadable = "data:image/jpeg;base64,/9j/abc"
+
+	for _, c := range []struct{ alt, uri, want string }{
+		{"a photo", wide, `width="240" height="180" alt="a photo"`},
+		{"", wide, `width="240" height="180" alt=""`},
+		{"an icon", small, `width="64" height="48" alt="an icon"`},
+		{"w:100", wide, `width="100" height="75" alt=""`},
+		{"the w:100px office", wide, `width="100" height="75" alt="the office"`},
+		{"width:1000", wide, `width="1000" height="750" alt=""`},
+		{"h:60 tall", wide, `width="80" height="60" alt="tall"`},
+		{"height:60px", wide, `width="80" height="60" alt=""`},
+		{"w:50 h:50", wide, `width="50" height="50" alt=""`},
+		{"w:100 w:300", wide, `width="300" height="225" alt=""`},
+		{"w:1", wide, `width="1" height="1" alt=""`},
+		// not sizes: they stay in the alt text
+		{"w:auto h:50% bg right:40%", wide, `width="240" height="180" alt="w:auto h:50% bg right:40%"`},
+		{`a "b" <c> & d`, wide, `width="240" height="180" alt="a &#34;b&#34; &lt;c&gt; &amp; d"`},
+		// an image whose size cannot be read: the width alone, or what was asked
+		{"x", unreadable, `width="240" alt="x"`},
+		{"w:90", unreadable, `width="90" alt=""`},
+		{"h:90", unreadable, `height="90" alt=""`},
+	} {
+		want := `<img src="` + c.uri + `" ` + c.want + `>`
+		if got := imageTag(c.alt, c.uri); got != want {
+			t.Errorf("imageTag(%q): %s; want %s", c.alt, strings.Replace(got, c.uri, "…", 1), strings.Replace(want, c.uri, "…", 1))
+		}
+	}
+
+	// the whole mode: frontmatter and text as stored, an image that cannot be
+	// had as the line of text it is without the flag, one in code as typed
+	const cached, missing = "gdrive:rawRAWrawRAWrawRAWrawRAWraw01", "gdrive:goneGONEgoneGONEgoneGONEgon03"
+	const front = "---\nmarkmap:\n  foldLevel: 2\n---\n\n# Root\n\n"
+	note := front + "- ![w:120 the office](" + cached + ")\n- ![lost](" + missing + ")\n- `![typed](" + cached + ")`\n"
+	id := renderWorkspace(t, "", "A map", note)
+	cache, err := NewImageCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.StoreCachedImage(cached, wide); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := renderNoteMarkdown(id, true, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d; stderr: %s", code, stderr.String())
+	}
+	want := front +
+		`- <img src="` + wide + `" width="120" height="90" alt="the office">` + "\n" +
+		"- 🖼️ lost — sign in to Google Drive to view it (run `vimango --gdrive-auth` in a terminal)\n" +
+		"- `![typed](" + cached + ")`\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("the markdown:\n%s\nwant:\n%s", strings.ReplaceAll(got, wide, "…"), strings.ReplaceAll(want, wide, "…"))
+	}
+
+	if !DetermineImageTags([]string{"vimango", "--render-markdown", "5", "--image-tags"}) {
+		t.Error("--image-tags not seen")
+	}
+	if DetermineImageTags([]string{"vimango", "--render-markdown", "5"}) {
+		t.Error("--image-tags seen where it is not")
+	}
+	if !validFlags["--image-tags"] {
+		t.Error("--image-tags is not a valid flag")
 	}
 }
 
@@ -329,7 +409,7 @@ func TestRenderHTMLDriveImagesInCodeStayText(t *testing.T) {
 		"    ![indented](" + img + ")\n\n" +
 		"<div>\n![in html](" + img + ")\n</div>\n\n" +
 		"Text <!-- ![in comment](" + img + ") --> more.\n"
-	got, err := r.inlineImages(note, imagePlaceholderHTML)
+	got, err := r.inlineImages(note, markdownImage, imagePlaceholderHTML)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +433,7 @@ func TestRenderHTMLDriveImagesInCodeStayText(t *testing.T) {
 	}
 
 	// and in --render-markdown's form, frontmatter ahead of it
-	md, err := r.markdown("---\nmarp: true\n---\n" + note)
+	md, err := r.markdown("---\nmarp: true\n---\n"+note, false)
 	if err != nil {
 		t.Fatal(err)
 	}
