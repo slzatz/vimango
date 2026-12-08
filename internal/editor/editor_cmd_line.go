@@ -324,8 +324,11 @@ func (e *Editor) checkStale() {
 	}
 	if dbText == e.dbText {
 		// Silence is the point: this runs after every sync, and most
-		// syncs don't touch the note you happen to have open.
+		// syncs don't touch the note you happen to have open. So the line
+		// the host typed goes too: left there, ":checkstale" looked like a
+		// command waiting for an Enter.
 		e.stale = false
+		e.ShowMessage("")
 		return
 	}
 

@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -248,6 +249,29 @@ func TestCheckStaleReloadKeepsMarks(t *testing.T) {
 	}
 	if e.isModified() {
 		t.Error("the reloaded note counts as modified")
+	}
+}
+
+// When the row is as the editor read it, :checkstale says nothing, and the
+// line the host typed is taken off the message line: left there, it looked
+// like a command waiting for an Enter.
+func TestCheckStaleWithNothingChangedLeavesABlankLine(t *testing.T) {
+	e, _ := savedNoteEditor(t, "alpha")
+	e.sendKeys(":checkstale")
+
+	out := captureStdout(t, func() { e.ProcessKey('\r') })
+
+	erase := fmt.Sprintf("\x1b[%d;%dH\x1b[%dX", e.Message.Row, e.Message.Col, e.Message.Width)
+	at := strings.LastIndex(out, erase)
+	if at < 0 {
+		t.Fatalf("the message line was not cleared: %q", out)
+	}
+	// nothing written after the erase but where the cursor goes
+	if rest := stripANSI(out[at+len(erase):]); rest != "" {
+		t.Errorf("after the message line was cleared, %q was written", rest)
+	}
+	if e.line(0) != "alpha" || e.isModified() || e.Stale() {
+		t.Errorf("the buffer is %q (modified %v, stale %v); it should be untouched", e.line(0), e.isModified(), e.Stale())
 	}
 }
 

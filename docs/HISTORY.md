@@ -1966,3 +1966,13 @@ repositories:
   with `marp: true` as well is a deck and marked only as that. Nothing else
   in the page changes; `--render-markdown` is not involved (a map is given
   the row's body, with no images). Tests: `markmap_test.go`.
+
+## 2026-12-07
+
+- **A `:checkstale` that finds nothing clears the message line**
+  (`checkStale`, `editor_cmd_line.go`). hybrid types `<esc>:checkstale<CR>`
+  into every pop-out editor after a sync, and when the row was as the editor
+  read it — most syncs — the command said nothing and left the line hybrid
+  typed on the message line, where it looked like a command waiting for an
+  Enter. Now the line is cleared. Test:
+  `TestCheckStaleWithNothingChangedLeavesABlankLine`.
