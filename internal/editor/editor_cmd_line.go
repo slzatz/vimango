@@ -186,9 +186,10 @@ const editorNormalModeHelp = "Normal Mode:\n\n" +
 	"`  <Leader>c      ` - code (`)\n" +
 	"`  - (visual)     ` - toggle the selected lines as a bulleted list\n" +
 	"`  # (visual)     ` - toggle the selected lines as a numbered list\n" +
-	"`  Enter (insert) ` - on a list item, start the next one with the same marker\n\n" +
+	"`  Enter (insert) ` - on a list item, start the next one with the same marker\n" +
+	"`  o  O           ` - on a list item, open the new line as an item too\n\n" +
 	"The same key again removes a decoration or list; the other one swaps it.\n" +
-	"Enter on an empty list item ends the list.\n" +
+	"Enter, `o` or `O` on an empty list item ends the list: the marker goes.\n" +
 	"\nA yank (`y` `yy` `Y`, not a delete) is also on the system clipboard, so it can\n" +
 	"be put in another note or pasted into another program. `\"+p` puts what is on\n" +
 	"the clipboard, as lines if it was copied as lines; `\"+dd` cuts to it.\n" +

@@ -165,6 +165,8 @@ Typed at the `:` line they last until the editor closes; put them in
 | `:nnoremap ,s :%s/` then `,s` | the `:` line opens holding `%s/` |
 | `:iabbrev teh the` then type `teh ` in INSERT | `the ` |
 | `i- one` Enter `two` Enter Enter (from `vimango.vim`) | `- one`, `- two`, then an empty line with no marker: the list is over. The same with `1. ` |
+| On `- one`: `otwo` Esc, then `Ozero` Esc, then `.` (from `vimango.vim`) | `- two` below, `- zero` above it, and `.` another `- zero`. On a line that is no list item `o` and `O` open an empty line |
+| On an empty item (`- ` and nothing more): `o` or `O` (from `vimango.vim`) | the marker goes and INSERT begins on that line, as Enter there: the list is over, and no line is opened |
 | Paste (Cmd-V) a list, or indented code, in INSERT | the text as it was copied: no second marker, no added indentation |
 | Paste in NORMAL, with the cursor in a line | the text goes in after the cursor and vim is still in NORMAL; `u` takes it all back, `.` repeats it. Nothing in it runs as a command |
 | `viw`, then paste | the text replaces the selection |

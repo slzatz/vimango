@@ -72,6 +72,13 @@ endfunction
 xnoremap - :<C-u>call VimangoToggleList(line("'<"), line("'>"), 'bullet')<CR>
 xnoremap # :<C-u>call VimangoToggleList(line("'<"), line("'>"), 'number')<CR>
 
+" A line as a list item of either kind: [all that matched, the indentation, the
+" marker with its space], or [] if the line is not one.
+function! s:ListItem(line) abort
+  let m = matchlist(a:line, '^\(\s*\)\(' . s:list_pattern.bullet . '\|' . s:list_pattern.number . '\)')
+  return empty(m) ? [] : m[0:2]
+endfunction
+
 " Insert mode: Enter on a list item starts the next item, with the same marker
 " after the same indentation ('autoindent' supplies the indentation when it is
 " set). Enter on an item with nothing in it ends the list: the marker goes and
@@ -87,7 +94,7 @@ xnoremap # :<C-u>call VimangoToggleList(line("'<"), line("'>"), 'number')<CR>
 " marker on every line, and there :paste, which turns mappings off, avoids it.
 function! VimangoListEnter() abort
   let line = getline('.')
-  let m = matchlist(line, '^\(\s*\)\(' . s:list_pattern.bullet . '\|' . s:list_pattern.number . '\)')
+  let m = s:ListItem(line)
   if empty(m) || col('.') <= strlen(m[0])
     return "\<CR>"
   endif
@@ -97,6 +104,33 @@ function! VimangoListEnter() abort
   return "\<CR>" . (&autoindent ? m[2] : m[0])
 endfunction
 inoremap <expr> <CR> VimangoListEnter()
+
+" Normal mode: o and O on a list item do what Enter does at the end of one.
+" They open the new line as an item, with the same marker after the same
+" indentation; on an item with nothing in it they end the list instead: no
+" line is opened, the marker goes, and the insert begins on the emptied line.
+" On any other line they are vim's o and O.
+"
+" The marker is typed text of the insert o begins, so a count gives that many
+" items (3o), . repeats the item, and one u takes it back.
+"
+" Ending the list is <Home> and then C into the black hole register: <Home>
+" and not 0, which after a count would be one more digit of it (3o would be
+" 30C), where <Home> takes the count and ignores it; and "_ so that the marker
+" does not replace what was yanked.
+function! VimangoListOpen(key) abort
+  let line = getline('.')
+  let m = s:ListItem(line)
+  if empty(m)
+    return a:key
+  endif
+  if strpart(line, strlen(m[0])) !~ '\S'
+    return "\<Home>\"_C"
+  endif
+  return a:key . (&autoindent ? m[2] : m[0])
+endfunction
+nnoremap <expr> o VimangoListOpen('o')
+nnoremap <expr> O VimangoListOpen('O')
 
 " ---------------------------------------------------------------------------
 " Bold, italic, code.

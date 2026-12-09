@@ -455,3 +455,133 @@ func TestVimrcEnterEndingAListStaysInInsert(t *testing.T) {
 		t.Errorf("after undo: %q, want only the first line", got)
 	}
 }
+
+// ---- o and O in NORMAL mode on a list item (VimangoListOpen in vimango.vim) ----
+
+func TestVimrcOpenLineContinuesAList(t *testing.T) {
+	const esc = "\x1b"
+	cases := []struct {
+		name  string
+		setup string // an ex command to run first
+		lines []string
+		keys  string
+		want  []string
+	}{
+		{"o on a bullet", "", []string{"- foo", "- baz"}, "obar" + esc, []string{"- foo", "- bar", "- baz"}},
+		{"O on a bullet", "", []string{"- foo", "- baz"}, "jObar" + esc, []string{"- foo", "- bar", "- baz"}},
+		{"o on a number", "", []string{"1. foo"}, "obar" + esc, []string{"1. foo", "1. bar"}},
+		{"O on a number", "", []string{"1. foo"}, "Obar" + esc, []string{"1. bar", "1. foo"}},
+		{"the marker as written", "", []string{"2) foo"}, "obar" + esc, []string{"2) foo", "2) bar"}},
+		{"star bullet", "", []string{"* foo"}, "Obar" + esc, []string{"* bar", "* foo"}},
+		{"from anywhere in the line", "", []string{"- alpha bravo"}, "wwobar" + esc, []string{"- alpha bravo", "- bar"}},
+		{"nested o", "", []string{"- top", "  - foo", "- end"}, "jobar" + esc, []string{"- top", "  - foo", "  - bar", "- end"}},
+		{"nested O", "", []string{"- top", "  - foo"}, "jObar" + esc, []string{"- top", "  - bar", "  - foo"}},
+		{"nested, noautoindent", "set noautoindent", []string{"  1. foo"}, "obar" + esc, []string{"  1. foo", "  1. bar"}},
+		{"nested O, noautoindent", "set noautoindent", []string{"  1. foo"}, "Obar" + esc, []string{"  1. bar", "  1. foo"}},
+		{"tab indent", "", []string{"\t- foo"}, "obar" + esc, []string{"\t- foo", "\t- bar"}},
+		{"Enter goes on from there", "", []string{"- foo"}, "obar\rbaz" + esc, []string{"- foo", "- bar", "- baz"}},
+		{"Enter at once ends the list", "", []string{"- foo"}, "o\rplain" + esc, []string{"- foo", "plain"}},
+		{"o on an empty item ends the list", "", []string{"- foo", "- ", "after"}, "joplain" + esc, []string{"- foo", "plain", "after"}},
+		{"O on an empty item ends the list", "", []string{"- foo", "- ", "after"}, "jOplain" + esc, []string{"- foo", "plain", "after"}},
+		{"an empty nested item", "", []string{"- foo", "  - "}, "joplain" + esc, []string{"- foo", "plain"}},
+		{"an empty item with trailing blanks", "", []string{"1.   "}, "oplain" + esc, []string{"plain"}},
+		{"o, and o again, ends the list", "", []string{"- foo"}, "o" + esc + "oplain" + esc, []string{"- foo", "plain"}},
+		// the count must not reach C, which would empty that many lines
+		{"an empty item, with a count", "", []string{"- ", "keep", "also"}, "3oplain" + esc, []string{"plain", "keep", "also"}},
+		{"an empty item, with a count, O", "", []string{"- ", "keep", "also"}, "2Oplain" + esc, []string{"plain", "keep", "also"}},
+		{"the marker is not yanked", "", []string{"yanked", "- "}, "yyjo" + esc + "p", []string{"yanked", "", "yanked"}},
+		{"a count", "", []string{"- foo"}, "3obar" + esc, []string{"- foo", "- bar", "- bar", "- bar"}},
+		{"a count, nested", "", []string{"  - foo"}, "2Obar" + esc, []string{"  - bar", "  - bar", "  - foo"}},
+		{"repeated with .", "", []string{"- foo"}, "obar" + esc + ".", []string{"- foo", "- bar", "- bar"}},
+		{"not a list", "", []string{"plain"}, "otext" + esc, []string{"plain", "text"}},
+		{"not a list, O", "", []string{"plain"}, "Otext" + esc, []string{"text", "plain"}},
+		{"italic is not a bullet", "", []string{"*word* more"}, "otext" + esc, []string{"*word* more", "text"}},
+		{"a rule is not a bullet", "", []string{"---"}, "otext" + esc, []string{"---", "text"}},
+		{"a blank line under a list", "", []string{"- foo", ""}, "jotext" + esc, []string{"- foo", "", "text"}},
+		// o in VISUAL goes to the other end of the selection: the mapping is
+		// NORMAL mode's alone
+		{"visual o is vim's", "", []string{"- alpha bravo"}, "wvlod" + esc, []string{"- pha bravo"}},
+		// 'paste' turns off INSERT mode's mappings, not NORMAL mode's, and it
+		// turns 'autoindent' off: the item is still one marker, indented
+		{"with :paste", "set paste", []string{"  - foo"}, "obar" + esc, []string{"  - foo", "  - bar"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newVimrcEditor(t, c.lines...)
+			t.Cleanup(func() {
+				vim.SendKey("<esc>")
+				vim.ExecuteCommand("set nopaste autoindent")
+			})
+			if c.setup != "" {
+				vim.ExecuteCommand(c.setup)
+			}
+			e.sendKeys(c.keys)
+			got := e.vbuf.Lines()
+			if len(got) != len(c.want) {
+				t.Fatalf("buffer = %q, want %q", got, c.want)
+			}
+			assertLines(t, e, c.want...)
+		})
+	}
+}
+
+// o on a list item leaves the editor in INSERT mode after the marker, at
+// once (no key is held for a longer mapping), and one u takes the item back.
+func TestVimrcOpenLineIsInInsertAfterTheMarker(t *testing.T) {
+	e := newVimrcEditor(t, "  - foo")
+
+	e.sendKeys("o")
+	if n := vim.InputPending(); n != 0 {
+		t.Errorf("after o: %d bytes held, as if a longer mapping began with it", n)
+	}
+	if e.mode != INSERT || vim.GetCurrentMode() != vim.ModeInsert {
+		t.Errorf("after o: mode %v, vim %v, want INSERT", e.mode, vim.GetCurrentMode())
+	}
+	assertLines(t, e, "  - foo", "  - ")
+	if got := vim.GetCursorPosition(); got != [2]int{2, 4} {
+		t.Errorf("cursor = %v, want [2 4]", got)
+	}
+	if e.ss[1] != "  - " {
+		t.Errorf("e.ss[1] = %q, the marker would not be drawn", e.ss[1])
+	}
+
+	e.sendKeys("bar\x1b")
+	assertLines(t, e, "  - foo", "  - bar")
+	e.sendKeys("u")
+	if got := e.vbuf.Lines(); len(got) != 1 || got[0] != "  - foo" {
+		t.Errorf("after u: %q, want only the first line", got)
+	}
+}
+
+// o on an empty item ends the list as Enter does: INSERT mode at the start
+// of the emptied line, no line opened, and one u puts the marker back.
+func TestVimrcOpenLineOnAnEmptyItemEndsTheList(t *testing.T) {
+	for _, key := range []string{"o", "O"} {
+		t.Run(key, func(t *testing.T) {
+			e := newVimrcEditor(t, "- foo", "  - ")
+			t.Cleanup(func() { vim.SendKey("<esc>") })
+
+			e.sendKeys("j" + key)
+			if n := vim.InputPending(); n != 0 {
+				t.Errorf("%d bytes held", n)
+			}
+			if e.mode != INSERT || vim.GetCurrentMode() != vim.ModeInsert {
+				t.Errorf("mode %v, vim %v, want INSERT", e.mode, vim.GetCurrentMode())
+			}
+			if got := e.vbuf.Lines(); len(got) != 2 || got[1] != "" {
+				t.Fatalf("buffer = %q, want the second line empty and no third", got)
+			}
+			if got := vim.GetCursorPosition(); got != [2]int{2, 0} {
+				t.Errorf("cursor = %v, want [2 0]", got)
+			}
+			if e.ss[1] != "" {
+				t.Errorf("e.ss[1] = %q, the marker would still be drawn", e.ss[1])
+			}
+
+			e.sendKeys("plain\x1b")
+			assertLines(t, e, "- foo", "plain")
+			e.sendKeys("u")
+			assertLines(t, e, "- foo", "  - ")
+		})
+	}
+}
