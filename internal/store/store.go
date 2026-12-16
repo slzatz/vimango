@@ -98,11 +98,8 @@ func (s *Store) Note(id int) (string, error) {
 // as success: the note was deleted (a sync, another window) while it was
 // open. That one is ErrNotFound.
 func (s *Store) SetNote(id int, text string) error {
-	var nullable sql.NullString // an empty note is stored as NULL
-	if text != "" {
-		nullable = sql.NullString{String: text, Valid: true}
-	}
-	res, err := s.db.Exec("UPDATE task SET note=?, modified=datetime('now') WHERE id=?;", nullable, id)
+	// an empty note is stored as NULL
+	res, err := s.db.Exec("UPDATE task SET note=?, modified=datetime('now') WHERE id=?;", nullable(text), id)
 	if err != nil {
 		return err
 	}
@@ -132,6 +129,14 @@ func (s *Store) TitleForTID(tid int64) (string, error) {
 	var title string
 	err := s.db.QueryRow("SELECT title FROM task WHERE tid=? AND deleted=0;", tid).Scan(&title)
 	return title, notFound(err, "a note with tid %d", tid)
+}
+
+// IDForTID is the local id of the note with a server id: tid is the number a
+// note has on every machine, and id the one it has on this. ErrNotFound when
+// no note here has the tid -- a note has none until it has synced.
+func (s *Store) IDForTID(tid int) (id int, err error) {
+	err = s.db.QueryRow("SELECT id FROM task WHERE tid=?;", tid).Scan(&id)
+	return id, notFound(err, "a note with tid %d", tid)
 }
 
 // Exists reports whether a note has the id.

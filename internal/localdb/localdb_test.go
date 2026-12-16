@@ -76,8 +76,8 @@ func TestMigrateSwitchesToWALOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 2 || journalMode(t, db) != "wal" {
-		t.Fatalf("first Migrate: changes %q, mode %q; want two changes (wal, search index) and wal", changes, journalMode(t, db))
+	if len(changes) != 3 || journalMode(t, db) != "wal" {
+		t.Fatalf("first Migrate: changes %q, mode %q; want three changes (wal, search index, change log) and wal", changes, journalMode(t, db))
 	}
 
 	changes, err = Migrate(db)
@@ -121,8 +121,28 @@ func TestWALSwitchFailsCleanlyWhenBusy(t *testing.T) {
 	}
 
 	release()
-	if changes, err := Migrate(db); err != nil || len(changes) != 2 {
+	if changes, err := Migrate(db); err != nil || len(changes) != 3 {
 		t.Errorf("Migrate after the reader finished: changes %q, err %v", changes, err)
+	}
+}
+
+// The change log is made once, on a database of any age, and a second
+// Migrate leaves it and what it holds alone.
+func TestMigrateMakesTheChangeLogOnce(t *testing.T) {
+	db, _ := newDB(t)
+	if _, err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO " + ChangeTable + " (change, tbl, row_id, col, was, became) VALUES ('c1', 'task', 1, 'note', 'one', 'two')"); err != nil {
+		t.Fatalf("the change log after Migrate: %v", err)
+	}
+	if changes, err := Migrate(db); err != nil || len(changes) != 0 {
+		t.Errorf("second Migrate: changes %q, err %v; want nothing to do", changes, err)
+	}
+	var n int
+	var written string
+	if err := db.QueryRow("SELECT count(*), max(written) FROM "+ChangeTable).Scan(&n, &written); err != nil || n != 1 || len(written) != len("2026-12-16 09:00:00") {
+		t.Errorf("after the second Migrate: %d changes, written %q, %v; want the one, stamped in SQLite's format", n, written, err)
 	}
 }
 

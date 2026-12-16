@@ -56,6 +56,14 @@ func Migrate(db *sql.DB) (changes []string, err error) {
 	if indexed >= 0 {
 		changes = append(changes, fmt.Sprintf("search index: built %s from %d notes, with triggers that keep it current (fts5_vimango.db is no longer used)", SearchTable, indexed))
 	}
+
+	created, err := ensureChangeLog(db)
+	if err != nil {
+		return changes, fmt.Errorf("making the change log: %w", err)
+	}
+	if created {
+		changes = append(changes, fmt.Sprintf("change log: made %s, where --write-note and the --set flags keep what they replace", ChangeTable))
+	}
 	return changes, nil
 }
 

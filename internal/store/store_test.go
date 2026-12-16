@@ -110,6 +110,29 @@ func TestNoteTextAndTitle(t *testing.T) {
 	}
 }
 
+// A note is found by its server id once it has one, deleted or not, and a
+// number that is only some note's local id finds nothing.
+func TestIDForTID(t *testing.T) {
+	s := newStore(t)
+	first, second := add(t, s, "first", "one"), add(t, s, "second", "two")
+	synced(t, s, Task, second, 6776)
+
+	if id, err := s.IDForTID(6776); err != nil || id != second {
+		t.Errorf("IDForTID(6776) = %d, %v; want %d", id, err, second)
+	}
+	if err := s.SetDeleted(Task, second, true); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.IDForTID(6776); err != nil || id != second {
+		t.Errorf("IDForTID of a deleted note = %d, %v; want %d", id, err, second)
+	}
+	for _, tid := range []int{first, second, 0} { // local ids, and what an unsynced note does not have
+		if _, err := s.IDForTID(tid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("IDForTID(%d) = %v; want ErrNotFound", tid, err)
+		}
+	}
+}
+
 // Asking about a note that is not there is ErrNotFound, by every route -- and
 // writing its text is too: SQLite reports an UPDATE that matched no row as a
 // success, and the editor must not take it for a save.

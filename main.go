@@ -50,6 +50,36 @@ func main() {
 		os.Exit(RunRefreshImages(id))
 	}
 
+	// Headless, for a program that works on the notes: a note's text
+	// (note_text.go), its title, context and folder, a container's name,
+	// and taking any of that back (note_changes.go). A note is named by
+	// its tid, or with --local-id by its local id.
+	if n := DetermineReadNote(os.Args); n != -1 {
+		os.Exit(RunReadNote(n, DetermineLocalID(os.Args)))
+	}
+	if n := DetermineWriteNote(os.Args); n != -1 {
+		os.Exit(RunWriteNote(os.Args, n, DetermineLocalID(os.Args)))
+	}
+	if code, ok := RunListFlag(os.Args); ok { // what it is shown (note_lists.go)
+		os.Exit(code)
+	}
+	if code, ok := RunSetFlag(os.Args); ok {
+		os.Exit(code)
+	}
+	if code, ok := RunRenameFlag(os.Args); ok {
+		os.Exit(code)
+	}
+	if code, ok := RunNewFlag(os.Args); ok { // what it makes (note_new.go)
+		os.Exit(code)
+	}
+	if label, ok := flagValue(os.Args, "--undo-change"); ok {
+		os.Exit(RunUndoChange(label))
+	}
+	// --upload-image: a picture on this machine, to Google Drive (image_upload.go)
+	if path, ok := flagValue(os.Args, "--upload-image"); ok {
+		os.Exit(RunUploadImage(path))
+	}
+
 	// --migrate: bring vimango.db up to date, report, and exit (migrate.go)
 	if CheckForMigrate(os.Args) {
 		os.Exit(RunMigrate())

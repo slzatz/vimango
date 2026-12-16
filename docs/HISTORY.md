@@ -1976,3 +1976,100 @@ repositories:
   typed on the message line, where it looked like a command waiting for an
   Enter. Now the line is cleared. Test:
   `TestCheckStaleWithNothingChangedLeavesABlankLine`.
+
+## 2026-12-16
+
+- **Flags for a program that works on the notes: `--read-note`,
+  `--write-note`, the `--set` and `--rename` flags, `--undo-change`**
+  (`note_text.go`, `note_changes.go`). The first piece of an agent inside
+  vimango_hybrid, which is to change notes when asked ("put this table in
+  the note as markdown", "rename folder X and move its notes to Z"): the
+  agent is a process of its own and needs to read and change notes without
+  being an editor. Headless, and no vim: each is a value of a row. Read is
+  the text as stored and a line end; write takes stdin's text, less one
+  line end. Decided with Steve, in this order:
+  - **A write is refused while an editor holds unsaved changes for the
+    note**, and he saves first: the editor's buffer is its own process's
+    memory, so there would be two versions and `:w` would put the editor's
+    over the new row. What says so is the recovery file each editor already
+    keeps (`editor.UnsavedText`), which holds whether its buffer differs
+    from the database: nothing new is asked of an editor or of its host, and
+    the TUI's editor counts as hybrid's do. A file left by an editor that
+    stopped with changes refuses a write too.
+  - **Everything such a program does can be taken back in one step**, where
+    an editor's user has `:q!`. As first written this was a table of note
+    texts and a `--restore-note`; the same day it became `change_log`, one
+    entry per value replaced (table, row, column, was, became) under a
+    label, so that a note's title, context and folder and a container's
+    name are covered by the one record, and `--undo-change <label>` takes
+    back all that an agent did for one request (`VIMANGO_CHANGE` labels
+    it). A value is put back only where the row still holds what the change
+    left, and the undo is a change that can itself be undone.
+    `localdb.Migrate` makes the table; it is local and never synced, and
+    pruned after 30 days.
+  - **The number is the note's tid**, unlike every other flag: as first
+    written they took the local id, and the first thing Steve typed was
+    `--read-note 6776`, a tid, which is the number a person has (local id
+    6099 here, and another on the mini). `--local-id` is for a note that
+    has not synced.
+  - **A write names the version of the text it replaces** (`--if-version`,
+    printed by the read on stderr), and a note that is no longer that
+    version is not written: otherwise a save made in an editor between an
+    agent's read and its write was replaced by text worked out from the
+    older note, kept in the log but with nothing said.
+  Tried with a real `--editor` in a pseudo-terminal on a copy of the
+  database (the write under a clean editor and `:checkstale` showing the
+  new text; write refused with a line typed and not saved, naming the
+  process, and read warning; an editor killed with changes refusing the
+  write until the next editor had recovered and dropped them), and the
+  binary's flags from a shell on another copy: a write with no version,
+  with a stale one and with the right one, a folder renamed and a note
+  moved, retitled and rewritten under one `VIMANGO_CHANGE` and all four
+  taken back by one `--undo-change`. Each command took 25 to 50 ms.
+  `findRecovery` reads the files through the same two helpers now
+  (`recoveryFilesOf`, `readRecoveryFile`).
+  **And flags to look around with** (`note_lists.go`): `--list-notes` (with
+  `--context`, `--folder`, `--limit`), `--search-notes`, `--note-info`,
+  `--list-contexts`, `--list-folders`. A list's first field is the number
+  that names the note to the other flags, and a list cut short by its limit
+  says how many notes there are, for the request "move the notes in folder
+  X". On this machine's database, 4,364 live notes: 45 to 70 ms each, all
+  of them listed in 72.
+  **And the rest of what an organizer does to a note** (the same day, once
+  the agent was working in hybrid and Steve asked for "the
+  create/delete/star work"): `--set-star`, `--set-archived` and
+  `--set-deleted <tid> --to yes|no`, `--new-note <title>` (with
+  `--context`, `--folder`, `--text-from-stdin`), `--new-context` and
+  `--new-folder` (`note_new.go`). A flag is one more `store.Column`, with
+  two values. A row that was made needed a decision: the record held
+  values replaced, and a new row replaces nothing. It is recorded as the
+  row's `deleted` flag become off, with no value before, and taking it back
+  deletes the row, which is all it can be: only a sync removes a row, since
+  the server may know it. That needed no new kind of entry and no new undo,
+  and a note that was made, taken back and wanted after all is restored
+  with its text by undoing the undo. The cost is the same for a deletion
+  and for an undone making: **it can be taken back until the next sync**,
+  and not after. An undo does not delete a note under an editor's unsaved
+  changes, nor a made folder that has a note in it; `--set-deleted` is
+  refused under unsaved changes too. Still not there: deleting a context
+  or folder (hybrid's moves its notes to "none"; as changes that is one per
+  note), keywords, and a list of archived or deleted notes, so one can be
+  unarchived or restored only by a number already known.
+- **`--upload-image <file>`: a picture on this machine, to Google Drive**
+  (`image_upload.go`). Steve often wants a photo that is on the Mac he is
+  at in a note, and the only thing that could put one on Drive was his
+  agent on the Mac mini, which cannot see this Mac's files. Asked whether
+  the picture should travel to the mini or be uploaded from here, he chose
+  here: vimango's sign-in has been for the whole of Drive since it was
+  added, so nothing new is granted, and it is two seconds against an agent's
+  turn on another machine. What is copied from the mini is its convention,
+  so that its photo index finds the picture: the folder `photos_<year>` and
+  the name `<date>_<count>`. JPEG and PNG only; hybrid, which is the
+  caller, converts the rest. Checked against Drive itself without changing
+  it (the folder found, the next name, and that the sign-in may write, by
+  asking for a file id); no picture was uploaded in testing, the first is
+  Steve's. Tests: `image_upload_test.go`.
+  Tests: `note_text_test.go`, `note_changes_test.go`, `note_lists_test.go`,
+  `internal/store/changes_test.go`, `internal/store/listing_test.go`,
+  `TestUnsavedTextIsWhatTheRecoveryFilesSay`,
+  `TestMigrateMakesTheChangeLogOnce`.

@@ -230,3 +230,38 @@ func TestRecoveryThatCannotBeWritten(t *testing.T) {
 		t.Errorf("the failure was not said: %q", drawn)
 	}
 }
+
+// What a program that is no editor is told before it replaces a note's text:
+// which editors hold text for the note that the database does not. An editor
+// open with changes, and one that stopped with changes; not an editor whose
+// buffer is the database's, and not another note's.
+func TestUnsavedTextIsWhatTheRecoveryFilesSay(t *testing.T) {
+	dir := t.TempDir()
+	const id = 5
+	stopped := deadPID(t)
+	leaveRecovery(t, dir, recoveryFile{ID: id, PID: os.Getpid(), Written: "2026-12-16 10:00:00", Modified: true, Text: "being typed"})
+	leaveRecovery(t, dir, recoveryFile{ID: id, PID: stopped, Written: "2026-12-15 10:00:00", Modified: true, Text: "left behind"})
+	leaveRecovery(t, dir, recoveryFile{ID: id, PID: os.Getppid(), Written: "2026-12-16 10:00:00"}) // open, and clean
+	leaveRecovery(t, dir, recoveryFile{ID: id + 1, PID: os.Getpid(), Written: "2026-12-16 10:00:00", Modified: true, Text: "another note"})
+	if err := os.WriteFile(filepath.Join(dir, "5.notapid.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[int]Unsaved{}
+	for _, u := range UnsavedText(dir, id) {
+		got[u.PID] = u
+	}
+	if len(got) != 2 || !got[os.Getpid()].Running || got[os.Getpid()].Written != "2026-12-16 10:00:00" {
+		t.Errorf("UnsavedText = %+v; want this process, running, and the stopped one", got)
+	}
+	if u, ok := got[stopped]; !ok || u.Running {
+		t.Errorf("the editor that stopped: %+v, listed %v; want it listed as not running", u, ok)
+	}
+
+	if got := UnsavedText(dir, id+2); len(got) != 0 {
+		t.Errorf("a note no editor has open: %+v", got)
+	}
+	if got := UnsavedText(filepath.Join(dir, "missing"), id); len(got) != 0 {
+		t.Errorf("no recovery directory: %+v", got)
+	}
+}
