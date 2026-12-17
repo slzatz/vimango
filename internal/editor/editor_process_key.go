@@ -182,6 +182,8 @@ func (e *Editor) followVim(c int, run func()) (redraw bool) {
 		// for, or the expression being typed after CTRL-R =, and the line
 		// under it is still there.
 		e.syncCmdline()
+	case vim.ModeInsert, vim.ModeReplace, vim.ModeVReplace:
+		e.imode = mode
 	case vim.ModeVisual:
 		e.vmode = visualModeMap[vim.GetVisualType()]
 		e.highlightInfo()
@@ -196,10 +198,10 @@ func (e *Editor) followVim(c int, run func()) (redraw bool) {
 		e.mode = OTHER // not sure this ever happens
 	}
 
-	// The message line. vim says what mode it is in for INSERT and VISUAL
-	// (modeMessage), and that is written when it changes: the mode begins,
-	// the selection becomes one of another kind ("v" then "V"), or the mode
-	// ends, by whatever key -- "-- INSERT --" must not stay behind when a
+	// The message line. vim says what mode it is in for INSERT, Replace and
+	// VISUAL (modeMessage), and that is written when it changes: the mode
+	// begins, the selection becomes one of another kind ("v" then "V"), or
+	// the mode ends, by whatever key -- "-- INSERT --" must not stay behind when a
 	// mapping ends the insert ("inoremap jk <Esc>"), nor "-- VISUAL --" when
 	// "y" ends the selection. A search typed in VISUAL comes back to it, and
 	// the mode is said again over the pattern. While it stays the same the

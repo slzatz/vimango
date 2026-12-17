@@ -183,6 +183,8 @@ typedef int (*ClipboardGetCallback)(int regname, int *num_lines, char_u ***lines
 #define OP_PENDING 0x04
 #define CMDLINE 0x08
 #define INSERT 0x10
+#define REPLACE (0x40 + INSERT)
+#define VREPLACE (0x80 + 0x40 + INSERT)
 #define NORMAL_BUSY (0x100 + NORMAL)
 
 #endif /* VIMANGO_CHECK_AGAINST_LIBVIM */

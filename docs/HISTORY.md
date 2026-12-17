@@ -2097,3 +2097,17 @@ repositories:
   `OTHER` to the editor and announced by nothing; `-- (insert) --` after
   Ctrl-O is not said; and a second `vim.InitializeVim`, which only the
   tests make, leaves yanked registers that crash a put over a selection.
+- **And `-- REPLACE --` for `R`, `-- VREPLACE --` for `gR`** (the same
+  day, at Steve's asking, once VISUAL was in). The message was the small
+  part. libvim reports 80 and 208 for the two, INSERT with flags, and the
+  editor's `modeMap` had neither, so its mode in Replace was `OTHER`: the
+  word being typed over was marked as misspelled, a key held for a mapping
+  was not drawn, and nothing that asked `e.mode == INSERT` was told yes
+  (the paste alone asked vim, by the flag). Replace is now `INSERT` to the
+  editor, as it is to vim, and which kind of insert is `Editor.imode`
+  (`vim.ModeInsert`, `ModeReplace`, `ModeVReplace`, the last two new in
+  the binding and in `libvim_api.h`), as the kind of a selection is
+  `vmode`. Checked against vim 9.1's last line as VISUAL was, and in the
+  built binary in a pty, `--editor` and the TUI. Left: after Ctrl-O vim
+  says `-- (replace) --`, and here the line is empty until the command is
+  done. Tests: `replace_test.go`.

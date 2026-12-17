@@ -77,11 +77,12 @@ type Editor struct {
 	highlight          [2][2]int // [line col][line col] -> note line is 1-based not zero-based
 	mode               Mode
 	vmode              Mode
-	command_line       string //for commands on the command line; string doesn't include ':'
-	exLine             string // the ex command line being carried out, range and all (runExLine)
-	cmdLineCursor      int    //byte offset of the cursor within command_line (EX_COMMAND: mirrors vim's cmdline position)
-	firstVisibleRow    int    // the view: the first row on screen (view.go)
-	topSkip            int    // ...and the screen lines of it left out, for a row taller than the pane
+	imode              vim.Mode // in INSERT, which of vim's inserts: ModeInsert, ModeReplace or ModeVReplace
+	command_line       string   //for commands on the command line; string doesn't include ':'
+	exLine             string   // the ex command line being carried out, range and all (runExLine)
+	cmdLineCursor      int      //byte offset of the cursor within command_line (EX_COMMAND: mirrors vim's cmdline position)
+	firstVisibleRow    int      // the view: the first row on screen (view.go)
+	topSkip            int      // ...and the screen lines of it left out, for a row taller than the pane
 	highlightSyntax    bool
 	numberLines        bool
 	id                 int //db id of entry
@@ -291,19 +292,27 @@ func (e *Editor) writeMessage(line MessageLine, format string, a ...interface{})
 }
 
 // modeMessage is what the message line says of the mode the editor is in,
-// as vim's does with 'showmode': "-- INSERT --" throughout an insert, and in
-// VISUAL the kind of selection, "-- VISUAL --", "-- VISUAL LINE --" or
-// "-- VISUAL BLOCK --". Empty for a mode vim does not announce: NORMAL, and
-// the ones that keep something else on the line.
+// as vim's does with 'showmode': throughout an insert the kind of insert,
+// "-- INSERT --", "-- REPLACE --" (after "R") or "-- VREPLACE --" ("gR"),
+// and in VISUAL the kind of selection, "-- VISUAL --", "-- VISUAL LINE --"
+// or "-- VISUAL BLOCK --". Empty for a mode vim does not announce: NORMAL,
+// and the ones that keep something else on the line.
 //
-// It is written when the mode starts and when the kind of selection changes
-// (followVim), and what vim then says about a key -- an error, a search
-// going round the end -- replaces it for the rest of the mode, as in vim.
+// It is written when the mode starts and when its kind changes (followVim),
+// and what vim then says about a key -- an error, a search going round the
+// end -- replaces it for the rest of the mode, as in vim.
 func (e *Editor) modeMessage() string {
 	var name string
 	switch e.mode {
 	case INSERT:
-		name = "INSERT"
+		switch e.imode {
+		case vim.ModeReplace:
+			name = "REPLACE"
+		case vim.ModeVReplace:
+			name = "VREPLACE"
+		default:
+			name = "INSERT"
+		}
 	case VISUAL:
 		switch e.vmode {
 		case VISUAL_LINE:
@@ -320,8 +329,8 @@ func (e *Editor) modeMessage() string {
 }
 
 // drawModeLine writes on the message line what the editor's mode keeps
-// there: the command line being typed, the mode's name in INSERT and VISUAL
-// (modeMessage), the spelling suggestions to choose from, the question ":s"
+// there: the command line being typed, the mode's name in INSERT, Replace
+// and VISUAL (modeMessage), the spelling suggestions to choose from, the question ":s"
 // with the c flag is asking. In any other mode the line holds a report that
 // has been made -- "Saved note 5", what vim said about a key -- and this
 // leaves it alone.

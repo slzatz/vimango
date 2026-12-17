@@ -82,6 +82,7 @@ freezes); scrolling added 2026-11-15. `docs/HISTORY.md` has the account of each.
 | `g0`, `g$` on a row that wraps | the start and the end of the screen line the cursor is on, not of the row. The end is the last character drawn on that line, which is the space the row is wrapped after. `dg$` deletes to there, `vg$` selects to there; `j` after `g$` keeps that column. `3g$`: the end of the screen line two further down (before 2026-11-15 these went to columns of an 80-wide window nobody sees) |
 | `g^`, `gm` | the first non-blank of the screen line; the character half the pane's width along it, or its last when the line is shorter |
 | `v`, `V`, Ctrl-V (since 2026-12-17) | the message line says `-- VISUAL --`, `-- VISUAL LINE --` or `-- VISUAL BLOCK --`, bold, as it says `-- INSERT --`. `vV` changes it to the new kind; `gv` says the kind of the selection it brings back. It goes when the selection does: Esc, `y`, `d`, `:`; after `V2jy` the line says `3 lines yanked`, after `c` or a block `I`, `-- INSERT --` |
+| `R`, `gR` (since 2026-12-17) | the message line says `-- REPLACE --` or `-- VREPLACE --`, until Esc. The misspelled word being typed over is not marked until then, as in INSERT |
 | `v/word` Enter, or Esc in the middle of typing it | the selection reaches the match (or stays), and the line says `-- VISUAL --` again |
 | `v/nowhere` Enter, then `l` | `E486: Pattern not found` in place of the mode, and it stays while the selection moves, as in vim |
 | `H`, `M`, `L` | the first, middle and last row on screen, counting only rows shown whole; `3H` the third from the top |
@@ -317,7 +318,7 @@ Worth confirming that these fail the way described, and not some other way.
 | `3"ap`, `3"+p` | puts once: a count typed before a register is dropped. `"a3p` and `"+3p` put three times |
 | `v$y` in one note, `"+p` in another | put as a whole line: the clipboard holds text and no register type, and text that ends in a line end is taken as lines. A block yanked with Ctrl-V comes back as characters |
 | `set clipboard=unnamed` | does nothing: libvim has no 'clipboard' option. Plain `p` never reads the clipboard |
-| `R`, `gR`; Ctrl-G in VISUAL; `i` Ctrl-O | the message line does not say `-- REPLACE --`, `-- VREPLACE --`, `-- SELECT --` or `-- (insert) --` as vim's does (and `i` Ctrl-O `v` says `-- VISUAL --`, not `-- (insert) VISUAL --`). The keys work; a selection in Select mode is not drawn |
+| Ctrl-G in VISUAL; `i` Ctrl-O, `R` Ctrl-O | the message line does not say `-- SELECT --`, `-- (insert) --` or `-- (replace) --` as vim's does: it is empty until the command after Ctrl-O is done (and `i` Ctrl-O `v` says `-- VISUAL --`, not `-- (insert) VISUAL --`). The keys work; a selection in Select mode is not drawn |
 | A register name after Ctrl-R is not shown | vim draws a `"` while it waits; here nothing is drawn until the name is typed |
 | After a search, `/pattern` stays on the message line | harmless; vim leaves it there too until something else is said |
 | The search match under the cursor | highlighted like the others, not differently |
