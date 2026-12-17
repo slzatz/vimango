@@ -62,10 +62,6 @@ type MessageLine struct {
 // (left_margin_offset, while they are on).
 const lineNumberCols = 4
 
-// insertMessage is what the message line says throughout an insert, as vim's
-// does. It is the only mode vim announces.
-const insertMessage = "\x1b[1m-- INSERT --\x1b[0m"
-
 // sgrReset ends whatever colours and attributes are set.
 const sgrReset = "\x1b[0m"
 
@@ -294,11 +290,41 @@ func (e *Editor) writeMessage(line MessageLine, format string, a ...interface{})
 	fmt.Print(str)
 }
 
+// modeMessage is what the message line says of the mode the editor is in,
+// as vim's does with 'showmode': "-- INSERT --" throughout an insert, and in
+// VISUAL the kind of selection, "-- VISUAL --", "-- VISUAL LINE --" or
+// "-- VISUAL BLOCK --". Empty for a mode vim does not announce: NORMAL, and
+// the ones that keep something else on the line.
+//
+// It is written when the mode starts and when the kind of selection changes
+// (followVim), and what vim then says about a key -- an error, a search
+// going round the end -- replaces it for the rest of the mode, as in vim.
+func (e *Editor) modeMessage() string {
+	var name string
+	switch e.mode {
+	case INSERT:
+		name = "INSERT"
+	case VISUAL:
+		switch e.vmode {
+		case VISUAL_LINE:
+			name = "VISUAL LINE"
+		case VISUAL_BLOCK:
+			name = "VISUAL BLOCK"
+		default:
+			name = "VISUAL"
+		}
+	default:
+		return ""
+	}
+	return "\x1b[1m-- " + name + " --\x1b[0m" // bold, as vim's ModeMsg is
+}
+
 // drawModeLine writes on the message line what the editor's mode keeps
-// there: the command line being typed, "-- INSERT --", the spelling
-// suggestions to choose from, the question ":s" with the c flag is asking.
-// In any other mode the line holds a report that has been made -- "Saved
-// note 5", what vim said about a key -- and this leaves it alone.
+// there: the command line being typed, the mode's name in INSERT and VISUAL
+// (modeMessage), the spelling suggestions to choose from, the question ":s"
+// with the c flag is asking. In any other mode the line holds a report that
+// has been made -- "Saved note 5", what vim said about a key -- and this
+// leaves it alone.
 //
 // Each of those is written when it starts and when it changes. This is for
 // when the screen under it has gone: Draw, after a resize.
@@ -306,8 +332,8 @@ func (e *Editor) drawModeLine() {
 	switch e.mode {
 	case EX_COMMAND, SEARCH:
 		e.ShowMessage("%s%s", e.searchPrefix, e.command_line)
-	case INSERT:
-		e.ShowMessage(insertMessage)
+	case INSERT, VISUAL:
+		e.ShowMessage("%s", e.modeMessage())
 	case SPELLING:
 		e.showSuggestions()
 	case CONFIRM:

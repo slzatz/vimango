@@ -136,7 +136,7 @@ func (e *Editor) forwardKey(c int, send func()) (redraw bool) {
 // mappings (forwardKey); <esc>, which vimango sends itself (handleKey); or
 // text that is not keys at all, a paste (editor_paste.go).
 func (e *Editor) followVim(c int, run func()) (redraw bool) {
-	was := e.mode
+	was, wasSaid := e.mode, e.modeMessage()
 	vim.TakeSpellSuggestRequest() // drop a z= typed outside the editor (organizer)
 	// What vim would have put on its message line for this key -- mostly
 	// errors: "E486: Pattern not found", "E20: Mark not set". Shown last, when
@@ -196,23 +196,30 @@ func (e *Editor) followVim(c int, run func()) (redraw bool) {
 		e.mode = OTHER // not sure this ever happens
 	}
 
-	// The message line. vim says what mode it is in only for INSERT, and an
-	// <esc> clears the line whatever was on it. "-- INSERT --" must not stay
-	// behind when the insert ends some other way, either: a mapping
-	// ("inoremap jk <Esc>") ends it too.
+	// The message line. vim says what mode it is in for INSERT and VISUAL
+	// (modeMessage), and that is written when it changes: the mode begins,
+	// the selection becomes one of another kind ("v" then "V"), or the mode
+	// ends, by whatever key -- "-- INSERT --" must not stay behind when a
+	// mapping ends the insert ("inoremap jk <Esc>"), nor "-- VISUAL --" when
+	// "y" ends the selection. A search typed in VISUAL comes back to it, and
+	// the mode is said again over the pattern. While it stays the same the
+	// line is left alone, so that what vim said about a key stays up; and
+	// what it says about this key is written after this, over the mode
+	// (showKeyMessages, deferred above).
+	//
+	// An <esc> clears the line whatever was on it. It can leave the mode
+	// going -- it ended a CTRL-R in an insert, or the expression typed for
+	// one, or a register half named in VISUAL -- and then the mode is said
+	// again.
+	said := e.modeMessage()
 	switch {
 	case mode == vim.ModeCmdline:
 		// the command line is on it (syncCmdline)
-	case c == '\x1b' || (was == INSERT && e.mode != INSERT):
+	case c == '\x1b' || (said == "" && wasSaid != ""):
 		e.command_line = ""
-		e.ShowMessage("")
-		// an <esc> can leave the insert going: it ended a CTRL-R, or the
-		// expression typed for one
-		if e.mode == INSERT {
-			e.ShowMessage(insertMessage)
-		}
-	case e.mode == INSERT && was != INSERT:
-		e.ShowMessage(insertMessage)
+		e.ShowMessage("%s", said)
+	case said != wasSaid:
+		e.ShowMessage("%s", said)
 	}
 
 	// What has to be drawn though the text is the same -- the tick check

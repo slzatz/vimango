@@ -2073,3 +2073,27 @@ repositories:
   `internal/store/changes_test.go`, `internal/store/listing_test.go`,
   `TestUnsavedTextIsWhatTheRecoveryFilesSay`,
   `TestMigrateMakesTheChangeLogOnce`.
+
+## 2026-12-17
+
+- **The message line says `-- VISUAL --`, `-- VISUAL LINE --` and
+  `-- VISUAL BLOCK --`** (`modeMessage`, `internal/editor/editor.go`).
+  Steve saw that a selection was announced by nothing, where an insert has
+  said `-- INSERT --` all along; `insertMessage`'s comment called it "the
+  only mode vim announces", which was wrong, and a test held the editor to
+  writing nothing in VISUAL. What to write and when was asked of the vim on
+  this machine (9.1, its last line read with `screenstring()` from a timer,
+  in a pty): the mode when it begins and when the selection becomes one of
+  another kind; again after a search typed in VISUAL, found or given up;
+  gone with the selection, whichever key ends it; and an error or a warning
+  (`E486`, `search hit BOTTOM`) in its place for as long as the selection
+  then lasts, moves included. `followVim` now compares what the mode says
+  before the key and after, for INSERT and VISUAL alike, instead of a case
+  for each way into and out of INSERT. `scripts/compare-drawing.py` against
+  the build before: one step differs in each of `--editor` and the TUI,
+  `vjj`, by the message. Tests: `mode_message_test.go`,
+  `TestDrawWritesVisual`.
+  Seen on the way and left (Open items): `R`, `gR` and Select mode are
+  `OTHER` to the editor and announced by nothing; `-- (insert) --` after
+  Ctrl-O is not said; and a second `vim.InitializeVim`, which only the
+  tests make, leaves yanked registers that crash a put over a selection.

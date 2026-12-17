@@ -19,7 +19,12 @@ import (
 // sequences, and whether it wrote there at all.
 func messageLineOf(t *testing.T, e *Editor) (text string, written bool) {
 	t.Helper()
-	out := captureStdout(t, e.Draw)
+	return lastMessageIn(captureStdout(t, e.Draw), e)
+}
+
+// lastMessageIn is what was last written on the message line in out, the
+// editor's output, without escape sequences, and whether anything was.
+func lastMessageIn(out string, e *Editor) (text string, written bool) {
 	at := fmt.Sprintf("\x1b[%d;%dH\x1b[%dX", e.Message.Row, e.Message.Col, e.Message.Width)
 	i := strings.LastIndex(out, at)
 	if i < 0 {
@@ -91,16 +96,31 @@ func TestDrawWritesTheSpellingSuggestions(t *testing.T) {
 	assertLines(t, e, "Hello world here.")
 }
 
-// In NORMAL, and with a notice up, the message line is not the mode's: a
-// redraw leaves it as it is.
+func TestDrawWritesVisual(t *testing.T) {
+	e := newTestEditor(t, "alpha", "bravo")
+	for keys, want := range map[string]string{
+		"v":    "-- VISUAL --",
+		"V":    "-- VISUAL LINE --",
+		"\x16": "-- VISUAL BLOCK --",
+	} {
+		captureStdout(t, func() { e.sendKeys(keys) })
+		if got, written := messageLineOf(t, e); !written || got != want {
+			t.Errorf("a redraw after %q left %q on the message line (written: %v), want %q", keys, got, written, want)
+		}
+		captureStdout(t, func() { e.ProcessKey(esc) })
+	}
+}
+
+// In NORMAL, and with half an operator typed, the message line is not the
+// mode's: a redraw leaves it as it is.
 func TestDrawLeavesOtherMessagesAlone(t *testing.T) {
 	e := newTestEditor(t, "alpha")
 	if got, written := messageLineOf(t, e); written {
 		t.Errorf("a redraw in NORMAL wrote %q on the message line", got)
 	}
-	captureStdout(t, func() { e.sendKeys("v") })
+	captureStdout(t, func() { e.sendKeys("d") })
 	if got, written := messageLineOf(t, e); written {
-		t.Errorf("a redraw in VISUAL wrote %q on the message line", got)
+		t.Errorf("a redraw with an operator pending wrote %q on the message line", got)
 	}
 	captureStdout(t, func() { e.ProcessKey(esc) })
 }
