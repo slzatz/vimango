@@ -251,17 +251,13 @@ func TestVimrcCalloutBegunOnAnEmptyLine(t *testing.T) {
 	assertBuffer(t, e2, "above", "")
 }
 
-// A ! that no kind's letter follows does nothing, in either mode: in VISUAL
-// it would otherwise end the selection and leave the letter to be a command.
+// A ! that no kind's letter follows does nothing, in either mode.
 func TestVimrcCalloutMistyped(t *testing.T) {
 	note := []string{"alpha", "bravo", "charlie"}
-	for _, keys := range []string{"!x", "!d", "!j", "V!x", "Vj!d", "Vj!j", "v!p"} {
+	for _, keys := range []string{"!x", "!d", "!j", "!G", "!" + escKey, "V!x", "Vj!d", "Vj!j", "v!p", "Vj!" + escKey} {
 		t.Run(keys, func(t *testing.T) {
 			e := newVimrcEditor(t, note...)
 			e.sendKeys(keys)
-			if vim.InputPending() != 0 {
-				e.MappingTimeout()
-			}
 			e.sendKeys(escKey)
 			assertBuffer(t, e, note...)
 			if e.mode != NORMAL || !vimIsInNormal() {
@@ -269,20 +265,76 @@ func TestVimrcCalloutMistyped(t *testing.T) {
 			}
 		})
 	}
+}
 
-	// a ! and then nothing, until 'timeoutlen' runs out
-	for _, keys := range []string{"!", "Vj!"} {
+// There is no time limit between the ! and the letter: nothing is held for
+// 'timeoutlen' to run out on. With the pairs mapped ("nnoremap !n") a letter
+// that came after a second was vim's: !n said "E35: No previous regular
+// expression", which is what Steve got at his first try.
+func TestVimrcCalloutKeysHaveNoTimeLimit(t *testing.T) {
+	for _, c := range []struct {
+		first, letter string
+		want          []string
+	}{
+		{"!", "n", []string{"> [!NOTE]", "> alpha", "bravo"}},
+		{"Vj!", "q", []string{"> [!QUESTION]", "> alpha", "> bravo"}},
+		{"!", "!", []string{"> [!]", "> alpha", "bravo"}},
+	} {
+		t.Run(c.first+c.letter, func(t *testing.T) {
+			e := newVimrcEditor(t, "alpha", "bravo")
+			e.sendKeys(c.first)
+			if n := vim.InputPending(); n != 0 {
+				t.Errorf("after %q vim holds %d keys for a mapping, which 'timeoutlen' would end", c.first, n)
+			}
+			if _, waiting := MappingWait(); waiting {
+				t.Errorf("after %q the event loop would time a mapping", c.first)
+			}
+			// and if the time ran out all the same, nothing would come of it
+			e.MappingTimeout()
+			e.sendKeys(c.letter)
+			assertBuffer(t, e, c.want...)
+		})
+	}
+
+	// a selection made earlier is not the callout's: the ! was typed in NORMAL
+	e := newVimrcEditor(t, "alpha", "bravo", "charlie")
+	e.sendKeys("Vj!" + escKey + "G!n")
+	assertBuffer(t, e, "alpha", "bravo", "> [!NOTE]", "> charlie")
+}
+
+// The letters are mapped where vim reads a motion, and after any operator
+// but ! they are the letters they were: each command does what it does with
+// those mappings taken away.
+func TestVimrcCalloutLettersAreVimsAfterOtherOperators(t *testing.T) {
+	note := []string{"alpha bravo, charlie. delta", "echo (foxtrot golf) hotel", "", "india juliet"}
+	state := func(keys string, unmapped bool) (lines []string, cursor [2]int, unnamed string) {
 		e := newVimrcEditor(t, note...)
+		if unmapped {
+			vim.ExecuteCommand("omapclear")
+		}
+		vim.ExecuteCommand("let @/ = 'golf'")
 		e.sendKeys(keys)
-		if vim.InputPending() == 0 {
-			t.Fatalf("%q: vim is not waiting for the kind's letter", keys)
-		}
-		e.MappingTimeout()
 		e.sendKeys(escKey)
-		assertBuffer(t, e, note...)
-		if e.mode != NORMAL || !vimIsInNormal() {
-			t.Errorf("%q, and no letter: mode %v, vim %v, want NORMAL", keys, e.mode, vim.GetCurrentMode())
-		}
+		return e.vbuf.Lines(), vim.GetCursorPosition(), vim.EvaluateExpression(`@"`)
+	}
+	for _, keys := range []string{
+		"dw", "d2w", "2dw", "dw.", "cwX", "wcwX" + escKey + "w.", "yw$p", "wdiw", "wciwX", "wyiwP", "wdaw",
+		"gUiw", "g~w", "wgUw", "dt,", "ct.X", "df,", "jdi(", "jci(X", "jwwdib", "dn", "cnX", "yn", "dip", "yip", "jjdip",
+		">ip", "\"adw\"ap", "dwu", "d!", "dq", "qadwqj0@a", "vwd", "viwd", "vipd",
+	} {
+		t.Run(keys, func(t *testing.T) {
+			lines, cursor, unnamed := state(keys, false)
+			wantLines, wantCursor, wantUnnamed := state(keys, true)
+			if strings.Join(lines, "\n") != strings.Join(wantLines, "\n") {
+				t.Errorf("buffer = %q, and with no letters mapped %q", lines, wantLines)
+			}
+			if cursor != wantCursor {
+				t.Errorf("cursor = %v, and with no letters mapped %v", cursor, wantCursor)
+			}
+			if unnamed != wantUnnamed {
+				t.Errorf(`@" = %q, and with no letters mapped %q`, unnamed, wantUnnamed)
+			}
+		})
 	}
 }
 

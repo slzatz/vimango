@@ -155,8 +155,8 @@ nnoremap <expr> O VimangoListOpen('O')
 "   > The text.
 "
 " ! and the kind's letter make one: !n NOTE, !i IMPORTANT, !q QUESTION, !t TIP,
-" !w WARNING, and !! the one with no label, "> [!]". (! is vim's key for
-" filtering lines through a program, which vimango does not do.)
+" !w WARNING, and !! the one with no label, "> [!]". There is no hurry between
+" the two keys (how they are read is at the end of this section).
 "
 "   - on text, in normal mode the line the cursor is on and in visual mode the
 "     selected lines: a line saying the kind goes in above, and every line is
@@ -249,24 +249,40 @@ function! VimangoCallout(first, last, kind) abort
   call append(first - 1, indent . '> ' . marker)
 endfunction
 
-" In visual mode a ! with none of those letters after it is given to normal
-" mode, where vim's ! waits for a motion and does nothing with it. Left to
-" visual mode it ends the selection and the letter is then a command: !x for
-" !w would delete a character.
-xnoremap ! <Esc>!
+" How the two keys are read: with no time limit between them. Mappings of the
+" pairs ("nnoremap !n") gave the letter 'timeoutlen', a second, to follow the
+" !, which is a shifted key with the letter to find after it. Too slow, and vim
+" took both for its own: !n is "filter as far as the next match", and said
+" "E35: No previous regular expression".
+"
+" So the ! is left to be vim's operator, which waits for its motion as long
+" as it takes, and the letters are mapped where a motion is read: after a !
+" (v:operator) the letter gives the operator up and makes the callout, and
+" after any other operator it is the letter it always was (dw, diw, ct.). In
+" visual mode the ! ends the selection first, and the callout is made of the
+" lines that were selected. A ! with any other key after it does nothing:
+" vim's ! filters lines through a program, which vimango does not do.
+let s:callout_of_selection = 0
+function! VimangoCalloutBang(visual) abort
+  let s:callout_of_selection = a:visual
+  return a:visual ? "\<Esc>!" : '!'
+endfunction
+nnoremap <expr> ! VimangoCalloutBang(0)
+xnoremap <expr> ! VimangoCalloutBang(1)
 
-nnoremap !n :<C-u>call VimangoCallout(line('.'), line('.'), 'NOTE')<CR>
-nnoremap !i :<C-u>call VimangoCallout(line('.'), line('.'), 'IMPORTANT')<CR>
-nnoremap !q :<C-u>call VimangoCallout(line('.'), line('.'), 'QUESTION')<CR>
-nnoremap !t :<C-u>call VimangoCallout(line('.'), line('.'), 'TIP')<CR>
-nnoremap !w :<C-u>call VimangoCallout(line('.'), line('.'), 'WARNING')<CR>
-nnoremap !! :<C-u>call VimangoCallout(line('.'), line('.'), '')<CR>
-xnoremap !n :<C-u>call VimangoCallout(line("'<"), line("'>"), 'NOTE')<CR>
-xnoremap !i :<C-u>call VimangoCallout(line("'<"), line("'>"), 'IMPORTANT')<CR>
-xnoremap !q :<C-u>call VimangoCallout(line("'<"), line("'>"), 'QUESTION')<CR>
-xnoremap !t :<C-u>call VimangoCallout(line("'<"), line("'>"), 'TIP')<CR>
-xnoremap !w :<C-u>call VimangoCallout(line("'<"), line("'>"), 'WARNING')<CR>
-xnoremap !! :<C-u>call VimangoCallout(line("'<"), line("'>"), '')<CR>
+function! VimangoCalloutLetter(key, kind) abort
+  if v:operator !=# '!'
+    return a:key
+  endif
+  let lines = s:callout_of_selection ? 'line("''<"), line("''>")' : 'line("."), line(".")'
+  return "\<Esc>:call VimangoCallout(" . lines . ", '" . a:kind . "')\<CR>"
+endfunction
+onoremap <expr> n VimangoCalloutLetter('n', 'NOTE')
+onoremap <expr> i VimangoCalloutLetter('i', 'IMPORTANT')
+onoremap <expr> q VimangoCalloutLetter('q', 'QUESTION')
+onoremap <expr> t VimangoCalloutLetter('t', 'TIP')
+onoremap <expr> w VimangoCalloutLetter('w', 'WARNING')
+onoremap <expr> ! VimangoCalloutLetter('!', '')
 
 " ---------------------------------------------------------------------------
 " Bold, italic, code.

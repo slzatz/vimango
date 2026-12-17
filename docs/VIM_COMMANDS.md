@@ -178,7 +178,9 @@ Typed at the `:` line they last until the editor closes; put them in
 | `Vjj!i` over lines with a blank one among them | one callout: the blank line is `>`. Blank lines at the ends of the selection are left out |
 | With the cursor anywhere in a callout: the same key, then `u`, then another kind's key | the callout is gone, its first line and every `> `; back; the kind is changed. On a quote with no kind the key adds the line that says one |
 | On an empty line: `!q`, then `one` Enter `two` Enter Enter | `> [!QUESTION]`, `> one`, `> two`, and INSERT on an empty line under them: Enter went on with the quote, and Enter on a quoted line with nothing on it ended it. One more Enter before the next paragraph: markdown takes text on the line right under a quote into the quote |
+| `!`, wait as long as you like, `n` | the callout: there is no time limit between the two keys, as there is after the leader |
 | `!x` in NORMAL, `V!x` | nothing: a `!` with no kind's letter after it does nothing, and the `x` is not carried out |
+| `dw`, `diw`, `ct.`, `dn` | vim's, as ever: the kinds' letters are mapped only after a `!` |
 | Paste (Cmd-V) a list, or indented code, in INSERT | the text as it was copied: no second marker, no added indentation |
 | Paste in NORMAL, with the cursor in a line | the text goes in after the cursor and vim is still in NORMAL; `u` takes it all back, `.` repeats it. Nothing in it runs as a command |
 | `viw`, then paste | the text replaces the selection |

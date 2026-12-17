@@ -2191,3 +2191,25 @@ repositories:
   writing the paragraphs first and selecting them. Tests:
   `vimrc_callout_test.go`, and the quote cases of
   `TestVimrcEnterContinuesAList`.
+- **The callout keys have no time limit** (the same day). Steve's first try
+  of `!n` said `E35: No previous regular expression`. `!` is Shift-1 and
+  the letter has to be found after it; more than `'timeoutlen'`, a second,
+  went by, vim gave up on the mapping of the pair, and `!` and `n` were
+  its own: filter as far as the next match. Before that was found the
+  running editor was checked (started after the change, the right
+  directory, its recovery file showing no callout), the binary was driven
+  on a pty with hybrid's environment, where the keys worked 0.7 s apart,
+  and hybrid's key monitors were read. What settled it was sending the
+  timeout by hand in a test: the same message. Now the pairs are not
+  mapped. The `!` is vim's operator, which waits for a motion for as long
+  as it takes and does nothing in libvim, and each kind's letter is an
+  `<expr>` mapping in operator-pending mode that makes the callout after
+  a `!` (`v:operator`) and is itself after any other operator. Checked
+  on a pty with 2.5 s between the keys, on text, on a selection and on an
+  empty line; and 35 commands that use those letters after an operator
+  (`dw`, `cw`, `diw`, `ct.`, `dn`, `>ip`, `.`, a recorded macro)
+  leave the same text, cursor and unnamed register with the mappings as
+  without. The leader's mappings still have the second: a space is a
+  motion vim has to be able to fall back to. Tests:
+  `TestVimrcCalloutKeysHaveNoTimeLimit`,
+  `TestVimrcCalloutLettersAreVimsAfterOtherOperators`.

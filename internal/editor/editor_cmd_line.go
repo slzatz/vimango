@@ -196,6 +196,7 @@ const editorNormalModeHelp = "Normal Mode:\n\n" +
 	"Enter on a quoted line with nothing on it ends the quote the same way.\n" +
 	"A callout is made of the line the cursor is on, or of the selected lines. In\n" +
 	"a quote the key works on the whole quote. On an empty line it begins one.\n" +
+	"There is no hurry between the `!` and the letter.\n" +
 	"\nA yank (`y` `yy` `Y`, not a delete) is also on the system clipboard, so it can\n" +
 	"be put in another note or pasted into another program. `\"+p` puts what is on\n" +
 	"the clipboard, as lines if it was copied as lines; `\"+dd` cuts to it.\n" +
