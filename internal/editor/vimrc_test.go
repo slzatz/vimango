@@ -409,7 +409,8 @@ func TestVimrcEnterContinuesAList(t *testing.T) {
 		{":paste turns it off", "set paste", []string{"- foo"}, "A\r- bar" + esc, []string{"- foo", "- bar"}},
 
 		{"a quote", "", []string{"> foo"}, "A\rbar\rbaz" + esc, []string{"> foo", "> bar", "> baz"}},
-		{"a callout's first line", "", []string{"> [!NOTE]"}, "A\rtext" + esc, []string{"> [!NOTE]", "> text"}},
+		{"text under a callout's first line needs no >", "", []string{"> [!NOTE]"}, "A\rone\rtwo\r\rout" + esc, []string{"> [!NOTE]", "one", "two", "", "out"}},
+		{"nor under one with no label", "", []string{"  > [!]"}, "A\rone" + esc, []string{"  > [!]", "  one"}},
 		{"a quote typed from nothing", "", []string{""}, "i> one\rtwo\r\rafter" + esc, []string{"> one", "> two", "after"}},
 		{"an empty quoted line ends the quote", "", []string{"> foo"}, "A\r\rplain\rnext" + esc, []string{"> foo", "plain", "next"}},
 		{"a > with nothing after it", "", []string{"> foo", ">"}, "jA\rplain" + esc, []string{"> foo", "plain"}},

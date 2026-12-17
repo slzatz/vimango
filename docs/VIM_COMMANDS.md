@@ -174,10 +174,12 @@ Typed at the `:` line they last until the editor closes; put them in
 | `i- one` Enter `two` Enter Enter (from `vimango.vim`) | `- one`, `- two`, then an empty line with no marker: the list is over. The same with `1. ` |
 | On `- one`: `otwo` Esc, then `Ozero` Esc, then `.` (from `vimango.vim`) | `- two` below, `- zero` above it, and `.` another `- zero`. On a line that is no list item `o` and `O` open an empty line |
 | On an empty item (`- ` and nothing more): `o` or `O` (from `vimango.vim`) | the marker goes and INSERT begins on that line, as Enter there: the list is over, and no line is opened |
-| On a line of text: `!n` (from `vimango.vim`) | `> [!NOTE]` above it and `> ` in front of it. `!i` IMPORTANT, `!q` QUESTION, `!t` TIP, `!w` WARNING, `!!` no label (`> [!]`) |
-| `Vjj!i` over lines with a blank one among them | one callout: the blank line is `>`. Blank lines at the ends of the selection are left out |
-| With the cursor anywhere in a callout: the same key, then `u`, then another kind's key | the callout is gone, its first line and every `> `; back; the kind is changed. On a quote with no kind the key adds the line that says one |
-| On an empty line: `!q`, then `one` Enter `two` Enter Enter | `> [!QUESTION]`, `> one`, `> two`, and INSERT on an empty line under them: Enter went on with the quote, and Enter on a quoted line with nothing on it ended it. One more Enter before the next paragraph: markdown takes text on the line right under a quote into the quote |
+| On a line of text: `!n` (from `vimango.vim`) | `> [!NOTE]` above it, and the line as it was: the preview shows it in the callout. `!i` IMPORTANT, `!q` QUESTION, `!t` TIP, `!w` WARNING, `!!` no label (`> [!]`) |
+| `Vjj!n` over three lines of text with no blank line among them | `> [!NOTE]` above them and nothing else: text right under a quote is in it, up to the next blank line |
+| `Vjj!i` over lines with a blank one among them, or a list, a heading, code | one callout with `> ` in front of every line, and the blank line `>`: markdown needs them there. Blank lines at the ends of the selection are left out |
+| With the cursor anywhere in a callout, on a line with a `>` or on the text under it: the same key, then `u`, then another kind's key | the callout is gone, its first line and every `> `; back; the kind is changed. On a quote with no kind the key adds the line that says one |
+| On an empty line: `!q`, then `one` Enter `two` Enter Enter `out` | `> [!QUESTION]`, `one`, `two`, an empty line, `out`: the blank line ended the callout. With text right under the empty line the key leaves an empty line before it, and right under another callout one before the new one |
+| On `> text`: `A` Enter `more` Enter Enter | `> more` under it, then an empty line: Enter goes on with a quoted line, and on a quoted line with nothing on it ends the quote |
 | `!`, wait as long as you like, `n` | the callout: there is no time limit between the two keys, as there is after the leader |
 | `!x` in NORMAL, `V!x` | nothing: a `!` with no kind's letter after it does nothing, and the `x` is not carried out |
 | `dw`, `diw`, `ct.`, `dn` | vim's, as ever: the kinds' letters are mapped only after a `!` |

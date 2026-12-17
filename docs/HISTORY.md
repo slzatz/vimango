@@ -2213,3 +2213,25 @@ repositories:
   motion vim has to be able to fall back to. Tests:
   `TestVimrcCalloutKeysHaveNoTimeLimit`,
   `TestVimrcCalloutLettersAreVimsAfterOtherOperators`.
+- **A callout of plain text gets only its first line** (the same day,
+  Steve's rule: a `> ` in front of every line was noise, and markdown does
+  not need it). Rendered before it was built: text right under
+  `> [!NOTE]` is in the callout with no `>` of its own, and the quote
+  ends at a blank line, a list item, a heading, a rule or a code fence —
+  and, in goldmark, at `2.` as well as `1.`, which CommonMark does not
+  say. So: lines of text one after the other, indented alike, are left as
+  they are under the line that says the kind; with anything else among
+  them every line is quoted, as before, so that no callout is half quoted.
+  The keys find a quote by the same rule (`s:QuoteAround`), so the cursor
+  on a line with no `>` is in the callout above it, and the same key
+  takes it away. Begun on an empty line it is `> [!NOTE]` and an empty
+  line, with no `> ` to type after or to clear: Enter on the line that
+  says the kind is Enter, and a blank line ends the callout. Two things
+  the rule made necessary, since "to the next blank line" now decides what
+  is in a callout: a callout begun on the one empty line above some text
+  leaves an empty line before that text, and one made right under another
+  quote leaves one before itself. Without them the text below was read
+  into the new callout, and the new callout into the old. Not handled: a
+  line indented four columns at the top of a note is code to markdown, and
+  the line saying the kind, indented with it, is code too (so it was
+  before). Tests: `vimrc_callout_test.go`.

@@ -93,10 +93,11 @@ endfunction
 " stays that way.
 "
 " A quoted line is continued the same way: Enter on "> text" starts the next
-" line with "> ", so a quote or a callout (below) is typed without typing its
-" >, and Enter on a quoted line with nothing on it ends the quote, leaving the
-" line empty. A list item in a quote ("> - text") is both: the next line is an
-" item in the quote, and an empty item ends the list and stays in the quote.
+" line with "> ", and Enter on a quoted line with nothing on it ends the
+" quote, leaving the line empty. A list item in a quote ("> - text") is both:
+" the next line is an item in the quote, and an empty item ends the list and
+" stays in the quote. The line that says a callout's kind ("> [!NOTE]", below)
+" is the exception: the text under it needs no >, so Enter there is Enter.
 "
 " Pasted text is not typed, so this does not see it: vimango asks the terminal
 " to mark a paste (bracketed paste; paste.go) and puts the text in as it is.
@@ -104,6 +105,9 @@ endfunction
 " marker on every line, and there :paste, which turns mappings off, avoids it.
 function! VimangoEnter() abort
   let line = getline('.')
+  if line =~ s:callout_head
+    return "\<CR>"
+  endif
   let quote = matchstr(line, s:quote_lead)
   let m = s:ListItem(strpart(line, strlen(quote)))
   " what the next line begins with: the quote, and the item's marker
@@ -152,24 +156,32 @@ nnoremap <expr> O VimangoListOpen('O')
 " preview shows as a tinted box with that label:
 "
 "   > [!NOTE]
-"   > The text.
+"   The text, which needs no > while it is one run of lines of text.
 "
 " ! and the kind's letter make one: !n NOTE, !i IMPORTANT, !q QUESTION, !t TIP,
 " !w WARNING, and !! the one with no label, "> [!]". There is no hurry between
 " the two keys (how they are read is at the end of this section).
 "
 "   - on text, in normal mode the line the cursor is on and in visual mode the
-"     selected lines: a line saying the kind goes in above, and every line is
-"     quoted after the indentation the lines share. A blank line among them is
-"     quoted too, or the quote would end at it.
+"     selected lines: a line saying the kind goes in above. Lines of text one
+"     after the other are left as they are, since markdown reads them into the
+"     quote (below). Anything else -- a blank line among them, a list, a
+"     heading, code -- and every line is quoted, after the indentation the
+"     lines share, a blank line too: the quote would end there otherwise.
 "   - in a quote, wherever in it the cursor or the selection is, the whole
-"     quote: the same key again takes the callout away, its first line and the
-"     > of the others; another kind's key changes the kind; a quote that says
-"     no kind gets the line that says one.
-"   - on an empty line: the callout is begun, "> [!NOTE]" and "> " under it,
-"     and the insert that writes it. Enter goes on with the quote (above).
+"     quote: the same key again takes the callout away, its first line and
+"     any > of the others; another kind's key changes the kind; a quote that
+"     says no kind gets the line that says one.
+"   - on an empty line: the callout is begun, "> [!NOTE]" and an empty line
+"     under it, and the insert that writes it. A blank line ends it.
 "
 " One u undoes any of them.
+"
+" What markdown reads into a quote without a >: a line of text right under a
+" line of the quote that is text itself ("lazy continuation"). So a quote goes
+" on to the next blank line, or to a line that begins something else. The
+" rules here are a little stricter than markdown's, so that a line left
+" without its > is never one markdown would leave out.
 
 " A quoted line, up to its text; and a callout's first line, whose kind is \1
 " (nothing for "> [!]"). Any word counts as a kind here, so that one the
@@ -177,14 +189,107 @@ nnoremap <expr> O VimangoListOpen('O')
 let s:quote = '^\s*> \?'
 let s:callout_head = '^\s*> \?\[!\(\a*\)\]\s*$'
 
+" What a line begins with, after its indentation, when it is not the text of
+" a paragraph: a heading, a list item, a quote, a code fence, HTML, a table,
+" a rule, the line under a heading. (Any numbered item: goldmark ends a quote
+" at "2." too, where CommonMark asks for "1.".) And those of them that no
+" text can run on from.
+let s:rule = '\%([-_*]\s*\)\{3,}$\|=\+\s*$'
+let s:not_text = '^\%(#\{1,6}\%(\s\|$\)\|[-+*]\%(\s\|$\)\|\d\+[.)]\%(\s\|$\)\|>\|```\|\~\~\~\|<\||\|' . s:rule . '\)'
+let s:no_paragraph = '^\%(#\{1,6}\%(\s\|$\)\|```\|\~\~\~\|' . s:rule . '\)'
+
+function! s:IsText(line) abort
+  return a:line =~ '\S' && substitute(a:line, '^\s*', '', '') !~ s:not_text
+endfunction
+
+" Whether text on the next line, with no > of its own, is in the quote this
+" line is in: the line has text that a paragraph can go on from.
+function! s:GoesOn(line) abort
+  let text = substitute(substitute(a:line, s:quote, '', ''), '^\s*', '', '')
+  return text =~ '\S' && text !~ s:no_paragraph
+endfunction
+
+" The quote line lnum is in, as [its first line, its last], or [] if the line
+" is in none. A line with no > is in the quote above it when it is text and
+" text runs on to it from a line with one.
+function! s:QuoteAround(lnum) abort
+  let line = getline(a:lnum)
+  if line !~ s:quote && !s:IsText(line)
+    return []
+  endif
+  let top = line =~ s:quote ? a:lnum : 0
+  let i = a:lnum
+  while i > 1
+    let above = getline(i - 1)
+    if above =~ s:quote
+      if getline(i) !~ s:quote && !s:GoesOn(above)
+        break
+      endif
+      let top = i - 1
+    elseif !s:IsText(above)
+      break
+    endif
+    let i -= 1
+  endwhile
+  if top == 0
+    return []
+  endif
+  let last = a:lnum
+  while last < line('$')
+    let below = getline(last + 1)
+    if below !~ s:quote && !(s:IsText(below) && s:GoesOn(getline(last)))
+      break
+    endif
+    let last += 1
+  endwhile
+  return [top, last]
+endfunction
+
+function! s:InAQuote(lnum) abort
+  return a:lnum >= 1 && !empty(s:QuoteAround(a:lnum))
+endfunction
+
+" The quote first..last is given the kind, or loses it.
+function! s:CalloutOfQuote(first, last, marker, kind) abort
+  let head = getline(a:first)
+  let m = matchlist(head, s:callout_head)
+  if empty(m)
+    call append(a:first - 1, matchstr(head, '^\s*') . '> ' . a:marker)
+  elseif m[1] !=? a:kind
+    call setline(a:first, substitute(head, '\[!\a*\]', a:marker, ''))
+  else
+    let body = []
+    for l in getline(a:first + 1, a:last)
+      call add(body, substitute(l, s:quote, matchstr(l, '^\s*'), ''))
+    endfor
+    silent execute a:first . 'delete _'
+    if !empty(body)
+      call setline(a:first, body)
+    endif
+  endif
+endfunction
+
 function! VimangoCallout(first, last, kind) abort
   let marker = '[!' . a:kind . ']'
 
   if match(getline(a:first, a:last), '\S') < 0
-    call setline(a:first, '> ' . marker)
-    call append(a:first, '> ')
-    call cursor(a:first + 1, 1)
-    startinsert!
+    " under a callout that was begun and not written, the key is that
+    " callout's: the same one takes it away again
+    if a:first == a:last && a:first > 1 && getline(a:first - 1) =~ s:callout_head
+      call s:CalloutOfQuote(a:first - 1, a:first - 1, marker, a:kind)
+      return
+    endif
+    " an empty line: the callout is begun, and kept apart from text under
+    " it, and from a quote right above it, which it would be read into
+    let at = a:first
+    if s:InAQuote(at - 1)
+      call append(at, '')
+      let at += 1
+    endif
+    call setline(at, '> ' . marker)
+    call append(at, getline(at + 1) =~ '\S' ? ['', ''] : [''])
+    call cursor(at + 1, 1)
+    startinsert
     return
   endif
 
@@ -196,44 +301,15 @@ function! VimangoCallout(first, last, kind) abort
   while getline(last) !~ '\S'
     let last -= 1
   endwhile
-  let lines = getline(first, last)
 
-  let in_quote = 1
-  for l in lines
-    if l =~ '\S' && l !~ s:quote
-      let in_quote = 0
-    endif
-  endfor
-
-  if in_quote
-    " the quote the first of the lines is in, all of it
-    while first > 1 && getline(first - 1) =~ s:quote
-      let first -= 1
-    endwhile
-    let last = first
-    while last < line('$') && getline(last + 1) =~ s:quote
-      let last += 1
-    endwhile
-    let head = getline(first)
-    let m = matchlist(head, s:callout_head)
-    if empty(m)
-      call append(first - 1, matchstr(head, '^\s*') . '> ' . marker)
-    elseif m[1] !=? a:kind
-      call setline(first, substitute(head, '\[!\a*\]', marker, ''))
-    else
-      let body = []
-      for l in getline(first + 1, last)
-        call add(body, substitute(l, s:quote, matchstr(l, '^\s*'), ''))
-      endfor
-      silent execute first . 'delete _'
-      if !empty(body)
-        call setline(first, body)
-      endif
-    endif
+  let quote = s:QuoteAround(first)
+  if !empty(quote)
+    call s:CalloutOfQuote(quote[0], quote[1], marker, a:kind)
     return
   endif
 
   " the indentation the lines share: the least any of them has
+  let lines = getline(first, last)
   let indent = matchstr(lines[0], '^\s*')
   for l in lines
     let w = matchstr(l, '^\s*')
@@ -241,12 +317,24 @@ function! VimangoCallout(first, last, kind) abort
       let indent = w
     endif
   endfor
-  let out = []
+
+  " lines of text, one after the other and indented alike, need no >
+  let text = 1
   for l in lines
-    call add(out, l =~ '\S' ? indent . '> ' . strpart(l, strlen(indent)) : indent . '>')
+    if !s:IsText(l) || matchstr(l, '^\s*') !=# indent
+      let text = 0
+    endif
   endfor
-  call setline(first, out)
-  call append(first - 1, indent . '> ' . marker)
+  if !text
+    let out = []
+    for l in lines
+      call add(out, l =~ '\S' ? indent . '> ' . strpart(l, strlen(indent)) : indent . '>')
+    endfor
+    call setline(first, out)
+  endif
+  " right under a quote the line saying the kind would be read into that
+  " quote: a blank line keeps the two apart
+  call append(first - 1, (s:InAQuote(first - 1) ? [''] : []) + [indent . '> ' . marker])
 endfunction
 
 " How the two keys are read: with no time limit between them. Mappings of the

@@ -188,7 +188,7 @@ const editorNormalModeHelp = "Normal Mode:\n\n" +
 	"`  # (visual)     ` - toggle the selected lines as a numbered list\n" +
 	"`  Enter (insert) ` - on a list item, start the next one with the same marker\n" +
 	"`  o  O           ` - on a list item, open the new line as an item too\n" +
-	"`  !n !i !q !t !w ` - callout: `> [!NOTE]`, IMPORTANT, QUESTION, TIP, WARNING\n" +
+	"`  !n !i !q !t !w ` - callout: `> [!NOTE]` above the text; IMPORTANT, QUESTION, TIP, WARNING\n" +
 	"`  !!             ` - the callout with no label, `> [!]`\n" +
 	"`  Enter (insert) ` - on a quoted line, start the next one with `> `\n\n" +
 	"The same key again removes a decoration, list or callout; another one swaps it.\n" +
@@ -196,6 +196,8 @@ const editorNormalModeHelp = "Normal Mode:\n\n" +
 	"Enter on a quoted line with nothing on it ends the quote the same way.\n" +
 	"A callout is made of the line the cursor is on, or of the selected lines. In\n" +
 	"a quote the key works on the whole quote. On an empty line it begins one.\n" +
+	"Lines of text under `> [!NOTE]` need no `>`: the callout goes on to the next\n" +
+	"blank line. With a blank line, a list or a heading in it every line is quoted.\n" +
 	"There is no hurry between the `!` and the letter.\n" +
 	"\nA yank (`y` `yy` `Y`, not a delete) is also on the system clipboard, so it can\n" +
 	"be put in another note or pasted into another program. `\"+p` puts what is on\n" +
