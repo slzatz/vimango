@@ -72,6 +72,10 @@ endfunction
 xnoremap - :<C-u>call VimangoToggleList(line("'<"), line("'>"), 'bullet')<CR>
 xnoremap # :<C-u>call VimangoToggleList(line("'<"), line("'>"), 'number')<CR>
 
+" The start of a quoted line: its indentation, and each > with the space after
+" it (a quote in a quote has two).
+let s:quote_lead = '^\s*\%(> \?\)\+'
+
 " A line as a list item of either kind: [all that matched, the indentation, the
 " marker with its space], or [] if the line is not one.
 function! s:ListItem(line) abort
@@ -88,22 +92,31 @@ endfunction
 " The marker is repeated as it is written, so a list numbered "1. " throughout
 " stays that way.
 "
+" A quoted line is continued the same way: Enter on "> text" starts the next
+" line with "> ", so a quote or a callout (below) is typed without typing its
+" >, and Enter on a quoted line with nothing on it ends the quote, leaving the
+" line empty. A list item in a quote ("> - text") is both: the next line is an
+" item in the quote, and an empty item ends the list and stays in the quote.
+"
 " Pasted text is not typed, so this does not see it: vimango asks the terminal
 " to mark a paste (bracketed paste; paste.go) and puts the text in as it is.
 " Only in a terminal that cannot mark one does a pasted list get a second
 " marker on every line, and there :paste, which turns mappings off, avoids it.
-function! VimangoListEnter() abort
+function! VimangoEnter() abort
   let line = getline('.')
-  let m = s:ListItem(line)
-  if empty(m) || col('.') <= strlen(m[0])
+  let quote = matchstr(line, s:quote_lead)
+  let m = s:ListItem(strpart(line, strlen(quote)))
+  " what the next line begins with: the quote, and the item's marker
+  let lead = quote . (empty(m) ? '' : m[0])
+  if lead ==# '' || col('.') <= strlen(lead)
     return "\<CR>"
   endif
-  if strpart(line, strlen(m[0])) !~ '\S'
-    return "\<C-o>0\<C-o>D"
+  if strpart(line, strlen(lead)) !~ '\S'
+    return "\<C-o>0\<C-o>D" . (empty(m) ? '' : quote)
   endif
-  return "\<CR>" . (&autoindent ? m[2] : m[0])
+  return "\<CR>" . (&autoindent ? substitute(lead, '^\s*', '', '') : lead)
 endfunction
-inoremap <expr> <CR> VimangoListEnter()
+inoremap <expr> <CR> VimangoEnter()
 
 " Normal mode: o and O on a list item do what Enter does at the end of one.
 " They open the new line as an item, with the same marker after the same
@@ -131,6 +144,129 @@ function! VimangoListOpen(key) abort
 endfunction
 nnoremap <expr> o VimangoListOpen('o')
 nnoremap <expr> O VimangoListOpen('O')
+
+" ---------------------------------------------------------------------------
+" Callouts.
+"
+" A callout is a quote whose first line says what kind it is, which the
+" preview shows as a tinted box with that label:
+"
+"   > [!NOTE]
+"   > The text.
+"
+" ! and the kind's letter make one: !n NOTE, !i IMPORTANT, !q QUESTION, !t TIP,
+" !w WARNING, and !! the one with no label, "> [!]". (! is vim's key for
+" filtering lines through a program, which vimango does not do.)
+"
+"   - on text, in normal mode the line the cursor is on and in visual mode the
+"     selected lines: a line saying the kind goes in above, and every line is
+"     quoted after the indentation the lines share. A blank line among them is
+"     quoted too, or the quote would end at it.
+"   - in a quote, wherever in it the cursor or the selection is, the whole
+"     quote: the same key again takes the callout away, its first line and the
+"     > of the others; another kind's key changes the kind; a quote that says
+"     no kind gets the line that says one.
+"   - on an empty line: the callout is begun, "> [!NOTE]" and "> " under it,
+"     and the insert that writes it. Enter goes on with the quote (above).
+"
+" One u undoes any of them.
+
+" A quoted line, up to its text; and a callout's first line, whose kind is \1
+" (nothing for "> [!]"). Any word counts as a kind here, so that one the
+" preview does not know can be changed to one it does.
+let s:quote = '^\s*> \?'
+let s:callout_head = '^\s*> \?\[!\(\a*\)\]\s*$'
+
+function! VimangoCallout(first, last, kind) abort
+  let marker = '[!' . a:kind . ']'
+
+  if match(getline(a:first, a:last), '\S') < 0
+    call setline(a:first, '> ' . marker)
+    call append(a:first, '> ')
+    call cursor(a:first + 1, 1)
+    startinsert!
+    return
+  endif
+
+  " blank lines at either end of a selection are not part of it
+  let [first, last] = [a:first, a:last]
+  while getline(first) !~ '\S'
+    let first += 1
+  endwhile
+  while getline(last) !~ '\S'
+    let last -= 1
+  endwhile
+  let lines = getline(first, last)
+
+  let in_quote = 1
+  for l in lines
+    if l =~ '\S' && l !~ s:quote
+      let in_quote = 0
+    endif
+  endfor
+
+  if in_quote
+    " the quote the first of the lines is in, all of it
+    while first > 1 && getline(first - 1) =~ s:quote
+      let first -= 1
+    endwhile
+    let last = first
+    while last < line('$') && getline(last + 1) =~ s:quote
+      let last += 1
+    endwhile
+    let head = getline(first)
+    let m = matchlist(head, s:callout_head)
+    if empty(m)
+      call append(first - 1, matchstr(head, '^\s*') . '> ' . marker)
+    elseif m[1] !=? a:kind
+      call setline(first, substitute(head, '\[!\a*\]', marker, ''))
+    else
+      let body = []
+      for l in getline(first + 1, last)
+        call add(body, substitute(l, s:quote, matchstr(l, '^\s*'), ''))
+      endfor
+      silent execute first . 'delete _'
+      if !empty(body)
+        call setline(first, body)
+      endif
+    endif
+    return
+  endif
+
+  " the indentation the lines share: the least any of them has
+  let indent = matchstr(lines[0], '^\s*')
+  for l in lines
+    let w = matchstr(l, '^\s*')
+    if l =~ '\S' && strlen(w) < strlen(indent)
+      let indent = w
+    endif
+  endfor
+  let out = []
+  for l in lines
+    call add(out, l =~ '\S' ? indent . '> ' . strpart(l, strlen(indent)) : indent . '>')
+  endfor
+  call setline(first, out)
+  call append(first - 1, indent . '> ' . marker)
+endfunction
+
+" In visual mode a ! with none of those letters after it is given to normal
+" mode, where vim's ! waits for a motion and does nothing with it. Left to
+" visual mode it ends the selection and the letter is then a command: !x for
+" !w would delete a character.
+xnoremap ! <Esc>!
+
+nnoremap !n :<C-u>call VimangoCallout(line('.'), line('.'), 'NOTE')<CR>
+nnoremap !i :<C-u>call VimangoCallout(line('.'), line('.'), 'IMPORTANT')<CR>
+nnoremap !q :<C-u>call VimangoCallout(line('.'), line('.'), 'QUESTION')<CR>
+nnoremap !t :<C-u>call VimangoCallout(line('.'), line('.'), 'TIP')<CR>
+nnoremap !w :<C-u>call VimangoCallout(line('.'), line('.'), 'WARNING')<CR>
+nnoremap !! :<C-u>call VimangoCallout(line('.'), line('.'), '')<CR>
+xnoremap !n :<C-u>call VimangoCallout(line("'<"), line("'>"), 'NOTE')<CR>
+xnoremap !i :<C-u>call VimangoCallout(line("'<"), line("'>"), 'IMPORTANT')<CR>
+xnoremap !q :<C-u>call VimangoCallout(line("'<"), line("'>"), 'QUESTION')<CR>
+xnoremap !t :<C-u>call VimangoCallout(line("'<"), line("'>"), 'TIP')<CR>
+xnoremap !w :<C-u>call VimangoCallout(line("'<"), line("'>"), 'WARNING')<CR>
+xnoremap !! :<C-u>call VimangoCallout(line("'<"), line("'>"), '')<CR>
 
 " ---------------------------------------------------------------------------
 " Bold, italic, code.

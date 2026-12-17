@@ -2161,3 +2161,33 @@ repositories:
   name and would have put the text after the cursor. Compared with vim 9.1
   for 17 sequences; one difference is libvim's and left: after Ctrl-O in
   Select mode it stays in VISUAL. Tests: `select_test.go`.
+- **Callouts by key: `!` and the kind's letter, and Enter goes on with a
+  quote** (2026-12-17). Steve uses `> [!NOTE]` and its relatives and was
+  typing every `>`; he asked for something like the list keys, and
+  suggested `<Leader>i`, `<Leader>n`, `<Leader>q` in VISUAL LINE.
+  `<Leader>i` is italic, so the keys are `!` and a letter, with no
+  leader: `!` is the callout's own character as `-` is the bullet's, and
+  vim's `!` (filter through a program) does nothing in libvim. `!n`,
+  `!i`, `!q`, `!t`, `!w` and `!!` for `> [!]`: the kinds
+  `callout.go` renders. They work in NORMAL on the cursor's line, since a
+  paragraph is one line of a note, and in VISUAL on the selection; in a
+  quote they work on the whole quote (the same key takes the callout away,
+  another changes the kind); on an empty line they begin one, in INSERT
+  (`startinsert!` from the function, which libvim carries out and the
+  editor follows). Enter in INSERT continues a quoted line with `> ` and
+  ends the quote on a line with nothing on it, as it does for a list item;
+  `VimangoListEnter` became `VimangoEnter`. Found while testing: in
+  VISUAL a `!` followed by a letter that is no kind ended the selection
+  and carried the letter out in NORMAL (`V!x` deleted a character);
+  `xnoremap ! <Esc>!` hands it to NORMAL's `!`, which takes the letter
+  for a motion and does nothing. What the keys write was rendered with
+  `markdownToHTML`: a `>` line between two paragraphs keeps them one
+  callout, and one made under a list item, after its indentation, is a
+  callout in the item. Left as markdown has it: text typed on the line
+  right under a quote is read into the quote (lazy continuation), for a
+  list too, so ending one takes an Enter more before the next paragraph.
+  Not done: `o` and `O` on a quoted line open a plain line, and a
+  paragraph break inside a callout is typed as `>` by hand or made by
+  writing the paragraphs first and selecting them. Tests:
+  `vimrc_callout_test.go`, and the quote cases of
+  `TestVimrcEnterContinuesAList`.

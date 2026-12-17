@@ -187,9 +187,15 @@ const editorNormalModeHelp = "Normal Mode:\n\n" +
 	"`  - (visual)     ` - toggle the selected lines as a bulleted list\n" +
 	"`  # (visual)     ` - toggle the selected lines as a numbered list\n" +
 	"`  Enter (insert) ` - on a list item, start the next one with the same marker\n" +
-	"`  o  O           ` - on a list item, open the new line as an item too\n\n" +
-	"The same key again removes a decoration or list; the other one swaps it.\n" +
+	"`  o  O           ` - on a list item, open the new line as an item too\n" +
+	"`  !n !i !q !t !w ` - callout: `> [!NOTE]`, IMPORTANT, QUESTION, TIP, WARNING\n" +
+	"`  !!             ` - the callout with no label, `> [!]`\n" +
+	"`  Enter (insert) ` - on a quoted line, start the next one with `> `\n\n" +
+	"The same key again removes a decoration, list or callout; another one swaps it.\n" +
 	"Enter, `o` or `O` on an empty list item ends the list: the marker goes.\n" +
+	"Enter on a quoted line with nothing on it ends the quote the same way.\n" +
+	"A callout is made of the line the cursor is on, or of the selected lines. In\n" +
+	"a quote the key works on the whole quote. On an empty line it begins one.\n" +
 	"\nA yank (`y` `yy` `Y`, not a delete) is also on the system clipboard, so it can\n" +
 	"be put in another note or pasted into another program. `\"+p` puts what is on\n" +
 	"the clipboard, as lines if it was copied as lines; `\"+dd` cuts to it.\n" +

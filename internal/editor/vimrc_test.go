@@ -374,7 +374,7 @@ func TestVimrcMissingFileIsSilent(t *testing.T) {
 	assertLines(t, e, "alpha")
 }
 
-// ---- Enter in INSERT mode on a list item (VimangoListEnter in vimango.vim) ----
+// ---- Enter in INSERT mode on a list item or a quoted line (VimangoEnter in vimango.vim) ----
 
 func TestVimrcEnterContinuesAList(t *testing.T) {
 	const esc = "\x1b"
@@ -407,6 +407,24 @@ func TestVimrcEnterContinuesAList(t *testing.T) {
 		{"a rule is not a bullet", "", []string{"---"}, "A\rtext" + esc, []string{"---", "text"}},
 		{"a number without a space", "", []string{"3.14 is pi"}, "A\rtext" + esc, []string{"3.14 is pi", "text"}},
 		{":paste turns it off", "set paste", []string{"- foo"}, "A\r- bar" + esc, []string{"- foo", "- bar"}},
+
+		{"a quote", "", []string{"> foo"}, "A\rbar\rbaz" + esc, []string{"> foo", "> bar", "> baz"}},
+		{"a callout's first line", "", []string{"> [!NOTE]"}, "A\rtext" + esc, []string{"> [!NOTE]", "> text"}},
+		{"a quote typed from nothing", "", []string{""}, "i> one\rtwo\r\rafter" + esc, []string{"> one", "> two", "after"}},
+		{"an empty quoted line ends the quote", "", []string{"> foo"}, "A\r\rplain\rnext" + esc, []string{"> foo", "plain", "next"}},
+		{"a > with nothing after it", "", []string{"> foo", ">"}, "jA\rplain" + esc, []string{"> foo", "plain"}},
+		{"a quote with no space after the >", "", []string{">foo"}, "A\rbar" + esc, []string{">foo", ">bar"}},
+		{"a quote in a quote", "", []string{"> > foo"}, "A\rbar" + esc, []string{"> > foo", "> > bar"}},
+		{"an indented quote", "", []string{"  > foo"}, "A\rbar" + esc, []string{"  > foo", "  > bar"}},
+		{"an indented quote, noautoindent", "set noautoindent", []string{"  > foo"}, "A\rbar" + esc, []string{"  > foo", "  > bar"}},
+		{"an empty indented quoted line", "", []string{"  > foo"}, "A\r\rplain" + esc, []string{"  > foo", "plain"}},
+		{"in the middle of a quoted line", "", []string{"> alpha bravo"}, "wwi\r" + esc, []string{"> alpha ", "> bravo"}},
+		{"inside the >", "", []string{"> foo"}, "i\r" + esc, []string{"", "> foo"}},
+		{"a list in a quote", "", []string{"> - foo"}, "A\rbar\rbaz" + esc, []string{"> - foo", "> - bar", "> - baz"}},
+		{"a numbered list in a quote", "", []string{"> 1. foo"}, "A\rbar" + esc, []string{"> 1. foo", "> 1. bar"}},
+		{"an empty item in a quote ends the list, not the quote", "", []string{"> - foo"}, "A\r\rtext\r\rout" + esc, []string{"> - foo", "> text", "out"}},
+		{"a > later in the line is not a quote", "", []string{"a > b"}, "A\rtext" + esc, []string{"a > b", "text"}},
+		{":paste turns the quote off too", "set paste", []string{"> foo"}, "A\r> bar" + esc, []string{"> foo", "> bar"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
