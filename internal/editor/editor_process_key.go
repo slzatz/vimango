@@ -260,11 +260,55 @@ func (e *Editor) HelpModeKeyHandler(c int) (redraw, exit bool) {
 	}
 	switch c {
 	case ':':
-		vim.SendKey("<esc>")
+		vimToNormal()
 		vim.SendInput(":") // put vim in cmdline mode (the line editor)
 		e.syncCmdline()
 	}
 	return false, true
+}
+
+// vimToNormal brings vim to NORMAL with nothing waiting: an <esc>, which
+// ends an insert, a selection or a command line, and as many more as it
+// takes. After CTRL-O in an insert it takes two: the first gives up the one
+// command, and the insert goes on.
+func vimToNormal() {
+	vim.SendKey("<esc>")
+	for i := 0; i < 2; i++ {
+		if m := vim.GetCurrentMode(); (m == vim.ModeNormal || m == vim.ModeNormalBusy) && vim.InsertToResume() == 0 {
+			return
+		}
+		vim.SendKey("<esc>")
+	}
+}
+
+// insertGoesOn follows an ex line that was the one command of a CTRL-O
+// (ExModeKeyHandler): vim goes back into the insert when the command is
+// done, and the editor goes with it, as it does after any other command
+// typed there (followVim). The message line says the insert again, unless
+// the command said something there: an error, a report, "Line numbering is
+// true".
+//
+// A command vim was given has used the CTRL-O up. One it was not given --
+// vimango's own (":w", ":number"), one refused, an empty line -- has not,
+// and the CTRL-O is given up for it, as <esc> gives it up.
+//
+// With a notice up, or a spelling suggestion to choose, nothing is done
+// here: the key that ends that goes to vim, and is followed.
+func (e *Editor) insertGoesOn() {
+	if e.mode != NORMAL {
+		return
+	}
+	if vim.InsertToResume() != 0 {
+		vim.SendKey("<esc>")
+	}
+	m := vim.GetCurrentMode()
+	if m&vim.ModeInsert == 0 {
+		return // the command ended the insert, or the note is closed
+	}
+	e.mode, e.imode = INSERT, m
+	if e.lineBlank {
+		e.ShowMessage("%s", e.modeMessage())
+	}
 }
 
 // case EX_COMMAND:
@@ -277,18 +321,34 @@ func (e *Editor) ExModeKeyHandler(c int) (redraw, skip bool) {
 		// vim's cmdline buffer is authoritative; read it, then cancel vim's
 		// cmdline before dispatching
 		e.command_line = vim.CommandLineGetText()
+		// The line may be the one command CTRL-O lets through in an insert
+		// ("i", CTRL-O, ":s/a/b/"). To vim the <esc> that cancels its line
+		// is then that command given up, and it goes back into the insert:
+		// where the line, typed to vim to be carried out, was text put in
+		// the note, until 2026-12-17. So CTRL-O is typed for it again, and
+		// the command is run where it was typed, in NORMAL with the insert
+		// waiting. insertGoesOn is what follows it.
+		waiting := vim.InsertToResume() != 0
 		vim.SendKey("<esc>")
+		if waiting && vim.GetCurrentMode()&vim.ModeInsert != 0 {
+			vim.SendKey("<c-o>")
+		}
+		if waiting || e.command_line == "" {
+			e.ShowMessage("") // the line typed goes: what is there afterwards is what the command said
+		}
 		if e.command_line == "" {
 			e.mode = NORMAL
-			e.ShowMessage("")
-			return false, true
+		} else {
+			// make the line recallable with <up>/<down> next time (vim only adds
+			// history on a concluded cmdline, and we never forward the CR)
+			vim.ExecuteCommand("call histadd(':', '" + strings.ReplaceAll(e.command_line, "'", "''") + "')")
+			e.tabCompletion.list = nil
+			redraw = e.runExLine(e.command_line)
 		}
-		// make the line recallable with <up>/<down> next time (vim only adds
-		// history on a concluded cmdline, and we never forward the CR)
-		vim.ExecuteCommand("call histadd(':', '" + strings.ReplaceAll(e.command_line, "'", "''") + "')")
-
-		e.tabCompletion.list = nil
-		return e.runExLine(e.command_line), true
+		if waiting {
+			e.insertGoesOn()
+		}
+		return redraw, true
 	} //end 'r'
 
 	if c == '\t' {

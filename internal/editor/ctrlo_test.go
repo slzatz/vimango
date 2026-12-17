@@ -110,3 +110,98 @@ func TestInsertIsSaidAgainAfterTheCommand(t *testing.T) {
 		captureStdout(t, func() { e.ProcessKey(esc) })
 	}
 }
+
+// The one command can be an ex command: the line is carried out and the
+// insert goes on, as in vim. Until 2026-12-17 a line that was vim's to carry
+// out (":s", ":noh", ":2") was typed into the note as text, and after one of
+// vimango's own (":w") the editor took vim for being in NORMAL until the
+// next key. Then a key is typed, to see where the insert goes on: the rows
+// and the line are what vim 9.1 gave.
+func TestExLineAfterCtrlO(t *testing.T) {
+	const same = "alpha bravo"
+	for _, tc := range []struct {
+		keys    string
+		message string // on the message line afterwards; "" for whatever the command said
+		kind    vim.Mode
+		row     int    // the row a Q typed next lands on
+		want    string // and what it then holds
+	}{
+		{"i\x0f:noh\r", "-- INSERT --", vim.ModeInsert, 0, "Q" + same},
+		{"A\x0f:noh\r", "-- INSERT --", vim.ModeInsert, 0, same + "Q"},
+		{"ea\x0f:noh\r", "-- INSERT --", vim.ModeInsert, 0, "alphaQ bravo"},
+		{"i\x0f:s/alpha/x/\r", "-- INSERT --", vim.ModeInsert, 0, "Qx bravo"},
+		{"R\x0f:s/alpha/x/\r", "-- REPLACE --", vim.ModeReplace, 0, "Q bravo"},
+		{"gR\x0f:noh\r", "-- VREPLACE --", vim.ModeVReplace, 0, "Qlpha bravo"},
+		{"i\x0f:2\r", "-- INSERT --", vim.ModeInsert, 1, "Qcharlie delta"},
+		{"i\x0f:normal x\r", "-- INSERT --", vim.ModeInsert, 0, "Qlpha bravo"},
+		{"i\x0fvj:s/a/b/\r", "-- INSERT --", vim.ModeInsert, 1, "Qchbrlie delta"},
+		// an empty line
+		{"i\x0f:\r", "-- INSERT --", vim.ModeInsert, 0, "Q" + same},
+		// what the command said stays on the line
+		{"i\x0f:echo 5\r", "5", vim.ModeInsert, 0, "Q" + same},
+		{"i\x0f:nosuch\r", "E492: Not an editor command: nosuch", vim.ModeInsert, 0, "Q" + same},
+		// vimango's own, and one it refuses: vim is given neither
+		{"i\x0f:number\r", "", vim.ModeInsert, 0, "Q" + same},
+		{"R\x0f:number\r", "", vim.ModeReplace, 0, "Qlpha bravo"},
+		{"i\x0f:startreplace\r", "", vim.ModeInsert, 0, "Q" + same},
+	} {
+		e := visualTestEditor(t)
+		got, written := messageAfter(t, e, tc.keys)
+		if !written || (tc.message != "" && got != tc.message) || (tc.message == "" && (got == "" || strings.Contains(got, "-- "))) {
+			t.Errorf("%q left %q on the message line (written: %v), want %q", tc.keys, got, written, tc.message)
+		}
+		if e.mode != INSERT || e.imode != tc.kind || vim.GetCurrentMode() != tc.kind || vim.InsertToResume() != 0 {
+			t.Errorf("%q: the editor is in %v (kind %d), vim in %d with %d waiting; want INSERT, %d and nothing waiting",
+				tc.keys, e.mode, e.imode, vim.GetCurrentMode(), vim.InsertToResume(), tc.kind)
+		}
+		captureStdout(t, func() { e.sendKeys("Q") })
+		if got := e.vbuf.Lines()[tc.row]; got != tc.want {
+			t.Errorf("%q, then Q: row %d is %q, want %q", tc.keys, tc.row+1, got, tc.want)
+		}
+		if text := strings.Join(e.vbuf.Lines(), "\n"); strings.Contains(text, ":") || len(e.vbuf.Lines()) != 4 {
+			t.Errorf("%q put the command in the note: %q", tc.keys, e.vbuf.Lines())
+		}
+		for i := 0; i < 3; i++ {
+			captureStdout(t, func() { e.ProcessKey(esc) })
+		}
+		if e.numberLines {
+			captureStdout(t, func() { e.exCommand("number") })
+		}
+	}
+}
+
+// A listing goes up as a notice, over the insert vim has gone back into.
+// The <esc> that takes it down ends the insert too, as an <esc> at vim's
+// "Press ENTER" does. ':' there starts a command line from NORMAL, as from
+// any notice.
+func TestListingAfterCtrlO(t *testing.T) {
+	e := visualTestEditor(t)
+	captureStdout(t, func() { e.sendKeys("i\x0f:marks\r") })
+	if e.mode != HELP {
+		t.Fatalf(":marks after CTRL-O: the editor is in %v, want HELP", e.mode)
+	}
+	out := captureStdout(t, func() { e.ProcessKey(esc) })
+	if got, _ := lastMessageIn(out, e); got != "" || e.mode != NORMAL || vim.GetCurrentMode() != vim.ModeNormal || vim.InsertToResume() != 0 {
+		t.Errorf("<esc> on the notice left %q on the message line, the editor in %v and vim in %d", got, e.mode, vim.GetCurrentMode())
+	}
+
+	captureStdout(t, func() { e.sendKeys("i\x0f:marks\r:") })
+	if e.mode != EX_COMMAND || vim.GetCurrentMode() != vim.ModeCmdline || vim.InsertToResume() != 0 {
+		t.Errorf("':' on the notice: the editor is in %v, vim in %d with %d waiting", e.mode, vim.GetCurrentMode(), vim.InsertToResume())
+	}
+	captureStdout(t, func() { e.ProcessKey(esc) })
+	assertLines(t, e, "alpha bravo", "charlie delta", "echo foxtrot", "golf hotel")
+}
+
+// The note closed from there leaves vim in NORMAL with nothing waiting: in
+// the TUI the next keys are the organizer's.
+func TestCloseAfterCtrlO(t *testing.T) {
+	e := visualTestEditor(t)
+	captureStdout(t, func() { e.sendKeys("i\x0f:q!\r") })
+	if closed := e.Notices.(*testHost).closed; closed != 1 {
+		t.Fatalf(":q! after CTRL-O closed the note %d times", closed)
+	}
+	if m := vim.GetCurrentMode(); (m != vim.ModeNormal && m != vim.ModeNormalBusy) || vim.InsertToResume() != 0 {
+		t.Errorf("vim is left in %d with %d waiting", m, vim.InsertToResume())
+	}
+}

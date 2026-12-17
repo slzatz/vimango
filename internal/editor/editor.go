@@ -95,6 +95,7 @@ type Editor struct {
 	spellKeys    string     // last NORMAL keys typed, to spot zg/zw (spellListKey)
 	searchDrawn  string     // vim's search state when the text was last drawn (searchState)
 	heldKeyShown bool       // a key vim is holding is drawn at the cursor (DrawAfterKey)
+	lineBlank    bool       // the message line was last written with nothing on it (writeMessage)
 	screenWant   screenWant // where gj/gk left the cursor, and the column wanted (screen_motion.go)
 	// drawnView is the view the text was last drawn with: when it is not
 	// the view any more, the text is drawn again (followCursor).
@@ -289,6 +290,11 @@ func (e *Editor) writeMessage(line MessageLine, format string, a ...interface{})
 	// counted the bytes of an escape sequence ("-- INSERT --" is sent bold)
 	str, _ := pane.ClipColumns(fmt.Sprintf(format, a...), 0, line.Width)
 	fmt.Print(str)
+	// for whoever has to know whether a command said anything (insertGoesOn);
+	// in a host's window an aside is on the message line too
+	if line == e.Message {
+		e.lineBlank = str == ""
+	}
 }
 
 // modeMessage is what the message line says of the mode the editor is in,

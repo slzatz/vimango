@@ -391,13 +391,18 @@ func classifyExCommand(line string, first bool) exDecision {
 // another buffer, vim left in some mode other than normal, and the process's
 // working directory moved (vimango finds its database and config relative to
 // it).
+//
+// One mode other than normal is right: the insert a CTRL-O was typed in,
+// when the line is its one command. vim goes back into it when the command
+// is done (ExModeKeyHandler, insertGoesOn).
 func (e *Editor) forwardEx(line string) (redraw bool) {
 	cwd, cwdErr := os.Getwd()
 	e.fitListings()
+	waiting := vim.InsertToResume()
 	msgs := vim.CaptureMessages(func() { vim.SendInput(":" + line + "\r") })
 
 	var problems []string
-	if m := vim.GetCurrentMode(); m != vim.ModeNormal && m != vim.ModeNormalBusy { // not NORMAL: insert, visual, an unfinished command line
+	if m := vim.GetCurrentMode(); m != vim.ModeNormal && m != vim.ModeNormalBusy && !(waiting != 0 && m == waiting) { // not NORMAL: insert, visual, an unfinished command line
 		vim.SendKey("<esc>")
 	}
 	if vim.GetCurrentBuffer().GetID() != e.vbuf.GetID() {

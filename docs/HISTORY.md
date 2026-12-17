@@ -2125,3 +2125,23 @@ repositories:
   says both, `-- (insert) VISUAL --`, as vim's does. Checked against vim
   9.1's last line for 35 sequences, and in the built binary in a pty.
   Tests: `ctrlo_test.go`, `vim/resume_test.go`.
+- **An ex command typed after Ctrl-O is carried out, and the insert goes
+  on** (the same day; found while probing Ctrl-O for the message above, not
+  asked for). `i`, Ctrl-O, `:s/alpha/x/`, Enter put the text
+  `:s/alpha/x/` and a line break into the note and substituted nothing.
+  The Enter on a `:` line is vimango's: it reads the line and cancels vim's
+  with an `<esc>`, and to vim, with an insert waiting, that `<esc>` is the
+  one command given up, so it went back into the insert, where
+  `forwardEx` then typed the line. One of vimango's own commands (`:w`,
+  `:number`) ran, but left the editor believing in NORMAL, with nothing on
+  the message line, while vim was inserting; and `:x` in the TUI handed
+  the organizer a vim in INSERT. Now Ctrl-O is typed again before the line
+  is run, vim goes back into the insert by itself when a forwarded command
+  is done (`forwardEx` allows that mode and no other), the Ctrl-O is
+  given up for a command vim was not given, the editor's mode follows
+  (`insertGoesOn`), and `closeNote` leaves vim in NORMAL
+  (`vimToNormal`, which the notice's `:` uses too). Where the insert
+  goes on, the row and the column, was compared with vim 9.1 for 15
+  sequences (`A`, `ea`, `R`, `gR`, a range from a selection, `:2`,
+  `:normal x`). Tests: `TestExLineAfterCtrlO`, `TestListingAfterCtrlO`,
+  `TestCloseAfterCtrlO`.

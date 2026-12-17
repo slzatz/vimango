@@ -306,6 +306,9 @@ func (e *Editor) closeNote(save, force bool) {
 	// The note is closed as it should be: its recovery file goes, and with
 	// it what tells a host the editor stopped some other way.
 	e.endRecovery()
+	// ":x" can be the one command of a CTRL-O, typed in an insert that vim
+	// would now go back to: in the organizer's titles, in the TUI.
+	vimToNormal()
 	// back to the organizer in the TUI; in --editor mode, the end of the process
 	e.OnClose()
 }
