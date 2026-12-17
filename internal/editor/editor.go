@@ -78,6 +78,7 @@ type Editor struct {
 	mode               Mode
 	vmode              Mode
 	imode              vim.Mode // in INSERT, which of vim's inserts: ModeInsert, ModeReplace or ModeVReplace
+	selecting          bool     // in VISUAL, the selection is Select mode's: what is typed replaces it
 	command_line       string   //for commands on the command line; string doesn't include ':'
 	exLine             string   // the ex command line being carried out, range and all (runExLine)
 	cmdLineCursor      int      //byte offset of the cursor within command_line (EX_COMMAND: mirrors vim's cmdline position)
@@ -304,7 +305,8 @@ func (e *Editor) writeMessage(line MessageLine, format string, a ...interface{})
 //   - Throughout an insert, the kind of insert: "-- INSERT --",
 //     "-- REPLACE --" (after "R") or "-- VREPLACE --" ("gR").
 //   - In VISUAL, the kind of selection: "-- VISUAL --", "-- VISUAL LINE --"
-//     or "-- VISUAL BLOCK --".
+//     or "-- VISUAL BLOCK --"; and "SELECT" for "VISUAL" in Select mode
+//     (CTRL-G in VISUAL), where what is typed replaces the selection.
 //   - After CTRL-O in an insert, for the one command it lets through, the
 //     insert that is waiting, in brackets and small letters:
 //     "-- (insert) --", "-- (replace) --", "-- (vreplace) --"; and with a
@@ -327,14 +329,17 @@ func (e *Editor) modeMessage() string {
 			words = append(words, "("+strings.ToLower(insertName(waiting))+")")
 		}
 		if e.mode == VISUAL {
+			name := "VISUAL"
+			if e.selecting {
+				name = "SELECT"
+			}
 			switch e.vmode {
 			case VISUAL_LINE:
-				words = append(words, "VISUAL LINE")
+				name += " LINE"
 			case VISUAL_BLOCK:
-				words = append(words, "VISUAL BLOCK")
-			default:
-				words = append(words, "VISUAL")
+				name += " BLOCK"
 			}
+			words = append(words, name)
 		}
 	}
 	if len(words) == 0 {

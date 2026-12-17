@@ -306,7 +306,7 @@ func SetCursorPosition(row, col int) {
 type Mode int
 
 // vim's modes, with the values vim.h gives them. These are the ones a key can
-// leave vim in here; vim.h has more (Select mode, 4096, for one).
+// leave vim in here; vim.h has more.
 //
 // The two Replace modes are ModeInsert with flags, which is how vim itself
 // asks whether text is being typed into the buffer: mode&ModeInsert != 0.
@@ -319,6 +319,7 @@ const (
 	ModeReplace    Mode = C.REPLACE     // 80: after "R", typing over the text
 	ModeVReplace   Mode = C.VREPLACE    // 208: after "gR", typing over screen columns
 	ModeNormalBusy Mode = C.NORMAL_BUSY // 257: NORMAL with a command in progress, as after "r"
+	ModeSelect     Mode = C.SELECTMODE  // 4096: a selection that what is typed replaces, after CTRL-G in VISUAL; GetVisualType says which kind
 )
 
 // GetCurrentMode returns vim's mode.

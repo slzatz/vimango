@@ -12,7 +12,7 @@ import (
 //     goes on.
 //   - on a command line (':', '/', '?', an expression): it goes on the line,
 //     as one line. Nothing is run.
-//   - VISUAL: the text replaces the selection.
+//   - VISUAL, and Select mode: the text replaces the selection.
 //   - NORMAL, or anything half-typed there (an operator, a count, the
 //     character "r" waits for): what was pending is dropped and the text is
 //     put after the cursor as "a" would put it -- before the cursor in the
@@ -49,6 +49,12 @@ func pasteIntoVim(text string) {
 	}
 	mode := vim.GetCurrentMode()
 	inserting := mode&vim.ModeInsert != 0 // Replace is INSERT with a flag
+	if mode == vim.ModeSelect {
+		// "c" there would be typed over the selection; CTRL-G makes the
+		// selection VISUAL's
+		vim.SendKey("<c-g>")
+		mode = vim.GetCurrentMode()
+	}
 	if !inserting {
 		if mode == vim.ModeVisual {
 			vim.SendInput("c")

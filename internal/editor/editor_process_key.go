@@ -184,7 +184,8 @@ func (e *Editor) followVim(c int, run func()) (redraw bool) {
 		e.syncCmdline()
 	case vim.ModeInsert, vim.ModeReplace, vim.ModeVReplace:
 		e.imode = mode
-	case vim.ModeVisual:
+	case vim.ModeVisual, vim.ModeSelect:
+		e.selecting = mode == vim.ModeSelect
 		e.vmode = visualModeMap[vim.GetVisualType()]
 		e.highlightInfo()
 		redraw = true

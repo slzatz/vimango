@@ -33,6 +33,10 @@ const (
 // text. Which kind of insert it is, is Editor.imode, as the kind of a
 // selection is Editor.vmode. Until 2026-12-17 the two Replace modes were
 // OTHER, so nothing that asks whether an insert is going on knew of them.
+//
+// Select mode is VISUAL in the same way: a selection, which what is typed
+// replaces, and Editor.selecting says it is that. OTHER until 2026-12-17
+// too, so the selection was not drawn.
 var modeMap = map[vim.Mode]Mode{
 	// vim has two names for NORMAL and the editor one. libvim reports
 	// ModeNormalBusy after almost every key typed there and ModeNormal only
@@ -40,6 +44,7 @@ var modeMap = map[vim.Mode]Mode{
 	vim.ModeNormal:     NORMAL,
 	vim.ModeNormalBusy: NORMAL,
 	vim.ModeVisual:     VISUAL,
+	vim.ModeSelect:     VISUAL,
 	vim.ModeOpPending:  PENDING,
 	vim.ModeCmdline:    SEARCH, // also EX_COMMAND: syncCmdline says which
 	vim.ModeInsert:     INSERT,

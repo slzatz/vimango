@@ -85,6 +85,7 @@ freezes); scrolling added 2026-11-15. `docs/HISTORY.md` has the account of each.
 | `R`, `gR` (since 2026-12-17) | the message line says `-- REPLACE --` or `-- VREPLACE --`, until Esc. The misspelled word being typed over is not marked until then, as in INSERT |
 | `i` Ctrl-O, `R` Ctrl-O, `gR` Ctrl-O (since 2026-12-17) | `-- (insert) --`, `-- (replace) --`, `-- (vreplace) --` for the one command, also while it is half typed (`d`, a count); then the mode again, `-- INSERT --`. `i` Ctrl-O `v` says `-- (insert) VISUAL --`, and `V` after it `-- (insert) VISUAL LINE --`. Esc gives the command up and the insert goes on |
 | `i` Ctrl-O `:s/a/b/` Enter, `:noh`, `:2`, `:w` (fixed 2026-12-17) | the command is carried out and the insert goes on, `-- INSERT --` on the message line, or what the command said (`E492`, `Line numbering is true`). Before, `:s/a/b/` was typed into the note as text. After a listing (`:marks`) Esc takes the overlay down and ends the insert, as Esc at vim's "Press ENTER" does |
+| `ve` Ctrl-G (Select mode; since 2026-12-17) | the selection stays drawn and the message line says `-- SELECT --` (`-- SELECT LINE --` from `V`, `-- SELECT BLOCK --` from Ctrl-V). What is typed next replaces the selection and INSERT begins; Backspace deletes it; a paste replaces it; Ctrl-G again is VISUAL; Esc ends it. Before, the selection went from the screen and the line said nothing |
 | `v/word` Enter, or Esc in the middle of typing it | the selection reaches the match (or stays), and the line says `-- VISUAL --` again |
 | `v/nowhere` Enter, then `l` | `E486: Pattern not found` in place of the mode, and it stays while the selection moves, as in vim |
 | `H`, `M`, `L` | the first, middle and last row on screen, counting only rows shown whole; `3H` the third from the top |
@@ -320,7 +321,8 @@ Worth confirming that these fail the way described, and not some other way.
 | `3"ap`, `3"+p` | puts once: a count typed before a register is dropped. `"a3p` and `"+3p` put three times |
 | `v$y` in one note, `"+p` in another | put as a whole line: the clipboard holds text and no register type, and text that ends in a line end is taken as lines. A block yanked with Ctrl-V comes back as characters |
 | `set clipboard=unnamed` | does nothing: libvim has no 'clipboard' option. Plain `p` never reads the clipboard |
-| Ctrl-G in VISUAL | the message line does not say `-- SELECT --` as vim's does, and the selection in Select mode is not drawn. The keys work |
+| `gh`, `gH`, `g` Ctrl-H | do nothing; in vim they start Select mode from NORMAL. Not planned for now (2026-12-17). `v`, `V` or Ctrl-V and then Ctrl-G gets there |
+| Ctrl-O in Select mode, then a command | the selection stays VISUAL's afterwards; vim goes back to Select mode |
 | A register name after Ctrl-R is not shown | vim draws a `"` while it waits; here nothing is drawn until the name is typed |
 | After a search, `/pattern` stays on the message line | harmless; vim leaves it there too until something else is said |
 | The search match under the cursor | highlighted like the others, not differently |

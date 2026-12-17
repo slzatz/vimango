@@ -2145,3 +2145,19 @@ repositories:
   sequences (`A`, `ea`, `R`, `gR`, a range from a selection, `:2`,
   `:normal x`). Tests: `TestExLineAfterCtrlO`, `TestListingAfterCtrlO`,
   `TestCloseAfterCtrlO`.
+- **Select mode, as far as Ctrl-G in VISUAL goes** (the same day). Steve
+  thought vimango did not support Select mode at all, and in effect it did
+  not: `gh`, `gH` and `g` Ctrl-H do nothing in libvim, and the one key
+  that does get there, Ctrl-G in VISUAL, left the editor in `OTHER`, with
+  the selection gone from the screen and nothing on the message line,
+  though libvim was in the mode and did what vim does with the next key.
+  Agreed: show that one, and leave the keys that start it from NORMAL for
+  later (Open items, the libvim item: upstream libvim gave those keys to
+  a "hover" callback for Onivim). Select mode is `VISUAL` to the
+  editor with `Editor.selecting` set, so the selection is drawn by the
+  code that drew it a key earlier, and the line says `-- SELECT --`,
+  `-- SELECT LINE --`, `-- SELECT BLOCK --`, `-- (insert) SELECT --`. A
+  paste there replaces the selection: `pasteIntoVim` asked for VISUAL by
+  name and would have put the text after the cursor. Compared with vim 9.1
+  for 17 sequences; one difference is libvim's and left: after Ctrl-O in
+  Select mode it stays in VISUAL. Tests: `select_test.go`.
