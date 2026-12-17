@@ -193,6 +193,7 @@ typedef int (*ClipboardGetCallback)(int regname, int *num_lines, char_u ***lines
 extern buf_T *curbuf;  /* the current buffer */
 extern win_T *curwin;  /* the one window */
 extern int restricted; /* restricted mode, as "vim -Z": no program is started */
+extern int restart_edit; /* after CTRL-O in an insert: the insert to go back to ('I', 'A', 'R', 'V'), or 0 */
 
 void vim_free(void *x);
 

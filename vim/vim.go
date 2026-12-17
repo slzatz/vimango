@@ -328,6 +328,27 @@ func GetCurrentMode() Mode {
 	return Mode(C.vimGetMode())
 }
 
+// InsertToResume returns the insert vim goes back to when the command being
+// typed is done: after CTRL-O in an insert, which lets one NORMAL command
+// through, it is that insert -- ModeInsert, ModeReplace or ModeVReplace --
+// for as long as the command lasts, a selection made with it included. 0
+// when there is none, which is nearly always. GetCurrentMode says nothing
+// of it: to vim the mode meanwhile is NORMAL, or VISUAL.
+//
+// It is vim's restart_edit, a global and no call: reading it is safe at any
+// time, also while vim is asking a question.
+func InsertToResume() Mode {
+	switch C.restart_edit {
+	case 0:
+		return 0
+	case 'R':
+		return ModeReplace
+	case 'V':
+		return ModeVReplace
+	}
+	return ModeInsert // 'I', and 'A', an insert that goes on at the end of the line
+}
+
 // GetVisualRange returns the two ends of the visual selection, each as
 // {line, column} like GetCursorPosition: where it started, and the cursor.
 //

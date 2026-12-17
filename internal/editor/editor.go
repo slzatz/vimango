@@ -292,45 +292,65 @@ func (e *Editor) writeMessage(line MessageLine, format string, a ...interface{})
 }
 
 // modeMessage is what the message line says of the mode the editor is in,
-// as vim's does with 'showmode': throughout an insert the kind of insert,
-// "-- INSERT --", "-- REPLACE --" (after "R") or "-- VREPLACE --" ("gR"),
-// and in VISUAL the kind of selection, "-- VISUAL --", "-- VISUAL LINE --"
-// or "-- VISUAL BLOCK --". Empty for a mode vim does not announce: NORMAL,
-// and the ones that keep something else on the line.
+// as vim's does with 'showmode'. Empty for a mode vim does not announce:
+// NORMAL, and the ones that keep something else on the line.
 //
-// It is written when the mode starts and when its kind changes (followVim),
-// and what vim then says about a key -- an error, a search going round the
-// end -- replaces it for the rest of the mode, as in vim.
+//   - Throughout an insert, the kind of insert: "-- INSERT --",
+//     "-- REPLACE --" (after "R") or "-- VREPLACE --" ("gR").
+//   - In VISUAL, the kind of selection: "-- VISUAL --", "-- VISUAL LINE --"
+//     or "-- VISUAL BLOCK --".
+//   - After CTRL-O in an insert, for the one command it lets through, the
+//     insert that is waiting, in brackets and small letters:
+//     "-- (insert) --", "-- (replace) --", "-- (vreplace) --"; and with a
+//     selection made meanwhile, both: "-- (insert) VISUAL --".
+//
+// It is written when it changes (followVim), and what vim then says about a
+// key -- an error, a search going round the end -- replaces it for the rest
+// of the mode, as in vim.
+//
+// Whether an insert is waiting is asked of vim here, each time, and no copy
+// is kept: vim is back in the insert, or has given it up, by ways that do
+// not all come through followVim (an ex command's Enter is one).
 func (e *Editor) modeMessage() string {
-	var name string
+	var words []string
 	switch e.mode {
 	case INSERT:
-		switch e.imode {
-		case vim.ModeReplace:
-			name = "REPLACE"
-		case vim.ModeVReplace:
-			name = "VREPLACE"
-		default:
-			name = "INSERT"
+		words = append(words, insertName(e.imode))
+	case NORMAL, PENDING, VISUAL:
+		if waiting := vim.InsertToResume(); waiting != 0 {
+			words = append(words, "("+strings.ToLower(insertName(waiting))+")")
 		}
-	case VISUAL:
-		switch e.vmode {
-		case VISUAL_LINE:
-			name = "VISUAL LINE"
-		case VISUAL_BLOCK:
-			name = "VISUAL BLOCK"
-		default:
-			name = "VISUAL"
+		if e.mode == VISUAL {
+			switch e.vmode {
+			case VISUAL_LINE:
+				words = append(words, "VISUAL LINE")
+			case VISUAL_BLOCK:
+				words = append(words, "VISUAL BLOCK")
+			default:
+				words = append(words, "VISUAL")
+			}
 		}
-	default:
+	}
+	if len(words) == 0 {
 		return ""
 	}
-	return "\x1b[1m-- " + name + " --\x1b[0m" // bold, as vim's ModeMsg is
+	return "\x1b[1m-- " + strings.Join(words, " ") + " --\x1b[0m" // bold, as vim's ModeMsg is
+}
+
+// insertName is vim's name for one of its inserts.
+func insertName(kind vim.Mode) string {
+	switch kind {
+	case vim.ModeReplace:
+		return "REPLACE"
+	case vim.ModeVReplace:
+		return "VREPLACE"
+	}
+	return "INSERT"
 }
 
 // drawModeLine writes on the message line what the editor's mode keeps
-// there: the command line being typed, the mode's name in INSERT, Replace
-// and VISUAL (modeMessage), the spelling suggestions to choose from, the question ":s"
+// there: the command line being typed, the mode's name where vim says it
+// (modeMessage), the spelling suggestions to choose from, the question ":s"
 // with the c flag is asking. In any other mode the line holds a report that
 // has been made -- "Saved note 5", what vim said about a key -- and this
 // leaves it alone.
@@ -341,12 +361,14 @@ func (e *Editor) drawModeLine() {
 	switch e.mode {
 	case EX_COMMAND, SEARCH:
 		e.ShowMessage("%s%s", e.searchPrefix, e.command_line)
-	case INSERT, VISUAL:
-		e.ShowMessage("%s", e.modeMessage())
 	case SPELLING:
 		e.showSuggestions()
 	case CONFIRM:
 		e.showQuestion()
+	default:
+		if msg := e.modeMessage(); msg != "" {
+			e.ShowMessage("%s", msg)
+		}
 	}
 }
 

@@ -2111,3 +2111,17 @@ repositories:
   built binary in a pty, `--editor` and the TUI. Left: after Ctrl-O vim
   says `-- (replace) --`, and here the line is empty until the command is
   done. Tests: `replace_test.go`.
+- **And `-- (insert) --`, `-- (replace) --`, `-- (vreplace) --` after
+  Ctrl-O** (the same day; Steve: "it is important that vimango's
+  implementation of vim using libvim be reasonably consistent with actual
+  vim"). For the one command Ctrl-O lets through vim's mode is NORMAL, or
+  VISUAL, and which insert is waiting is its `restart_edit`. That is a
+  global, so it needed no change to the fork: `libvim_api.h` declares it
+  and `vim.InsertToResume()` reads it. A probe of 38 key sequences showed
+  libvim keeps it as vim does, between keys too: set by Ctrl-O, still set
+  with half an operator typed, a count, a selection, a command line open,
+  and 0 again once the insert is back. `modeMessage` asks it each time
+  and the editor keeps no copy. With a selection made meanwhile the line
+  says both, `-- (insert) VISUAL --`, as vim's does. Checked against vim
+  9.1's last line for 35 sequences, and in the built binary in a pty.
+  Tests: `ctrlo_test.go`, `vim/resume_test.go`.

@@ -199,9 +199,10 @@ func (e *Editor) followVim(c int, run func()) (redraw bool) {
 	}
 
 	// The message line. vim says what mode it is in for INSERT, Replace and
-	// VISUAL (modeMessage), and that is written when it changes: the mode
-	// begins, the selection becomes one of another kind ("v" then "V"), or
-	// the mode ends, by whatever key -- "-- INSERT --" must not stay behind when a
+	// VISUAL, and for the command CTRL-O lets through in an insert
+	// (modeMessage), and that is written when it changes: the mode begins,
+	// the selection becomes one of another kind ("v" then "V"), or the mode
+	// ends, by whatever key -- "-- INSERT --" must not stay behind when a
 	// mapping ends the insert ("inoremap jk <Esc>"), nor "-- VISUAL --" when
 	// "y" ends the selection. A search typed in VISUAL comes back to it, and
 	// the mode is said again over the pattern. While it stays the same the
