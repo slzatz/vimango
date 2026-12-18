@@ -280,6 +280,9 @@ func (s *Syncer) fetchServerContainers(ct containerType, serverTime string, dele
 		c.uuid = uuid.String
 		containers = append(containers, c)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading server_%s: %v", ct, err)
+	}
 	return containers, nil
 }
 
@@ -311,10 +314,18 @@ func (s *Syncer) fetchClientContainers(ct containerType, clientTime string, dele
 		c.tid = int(tid.Int64)
 		containers = append(containers, c)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading client_%s: %v", ct, err)
+	}
 	return containers, nil
 }
 
-// fetchAllChanges retrieves all changes from both server and client
+// fetchAllChanges retrieves all changes from both server and client.
+//
+// Every loop over a result here ends by asking rows.Err(): Next says no at the
+// last row and also when the connection is lost part way, and a result cut
+// short must not be taken for the whole of what changed. The run would apply
+// what it read and move the watermark past what it did not.
 func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*syncChanges, error) {
 	changes := &syncChanges{}
 	var err error
@@ -367,6 +378,9 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		changes.serverUpdatedEntries = append(changes.serverUpdatedEntries, e)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading server_updated_entries: %v", err)
+	}
 
 	rows, err = s.PG.Query("SELECT tid, title FROM task WHERE modified > $1 AND deleted = $2;", serverTime, true)
 	if err != nil {
@@ -381,6 +395,9 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		changes.serverDeletedEntries = append(changes.serverDeletedEntries, e)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading server_deleted_entries: %v", err)
+	}
 
 	// Drop server rows this client already holds: with the watermark taken
 	// two minutes early these are mostly our own pushes, and counting them
@@ -438,6 +455,9 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		changes.clientUpdatedEntries = append(changes.clientUpdatedEntries, e)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading client_updated_entries: %v", err)
+	}
 
 	rows, err = s.MainDB.Query("SELECT id, tid, title, modified, server_modified FROM task WHERE substr(modified, 1, 19) > $1 AND deleted = $2;", clientTime, true)
 	if err != nil {
@@ -454,6 +474,9 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		changes.clientDeletedEntries = append(changes.clientDeletedEntries, e)
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading client_deleted_entries: %v", err)
+	}
 
 	return changes, nil
 }

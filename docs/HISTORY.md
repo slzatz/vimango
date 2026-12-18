@@ -2268,3 +2268,19 @@ repositories:
   `TestTypedCharactersAreNotSyntheticKeys` (`internal/pane`),
   `TestTypedCharactersOfAnyCodePointReachVim` (`internal/editor`),
   `TestEventLoopTypesCharactersOfAnyCodePoint`.
+- **A sync read a result that broke off as the whole of it.** Eight of the
+  ten loops over a result in `internal/sync/sync.go` ended at the first
+  `rows.Next()` that said no and never asked `rows.Err()` why. Next says no
+  at the last row and also when the connection is lost part way, so a
+  connection dropped in the middle of the server's changed notes gave a
+  sync that applied the rows it had read, reported success, and moved the
+  server watermark past the rows it had not, which no later sync asks for.
+  Found by reading in the review; made to happen with a `database/sql`
+  driver written for the test, whose result breaks off after one row: for
+  each of seven queries `fetchAllChanges` returned the one row and no
+  error. The six loops that read what changed now return the error, and the
+  run stops before anything is applied. The two not touched are the keyword
+  links' (above). Test: `TestFetchSaysWhenAResultBreaksOff`
+  (`internal/sync/fetch_test.go`), the first test of the sync engine that
+  runs without Postgres; the default run of the suite covered 0.6% of the
+  package until then, and 80% with `VIMANGO_TEST_PG`.
