@@ -400,23 +400,81 @@ func TestFailedPullIsRetried(t *testing.T) {
 	}
 }
 
-// Issue 4: a keyword deleted on one client disappears from the others.
-func TestKeywordDeletePropagates(t *testing.T) {
+// Keywords are not synced, in either direction, and a sync leaves the links a
+// note has alone: this client's when the note is pulled, the server's when it
+// is pushed. The server's two tables are away for every sync here, so one that
+// asked for either would fail. Until 2026-12-18 a pull deleted the links of
+// each note it updated and read them again from the server; when that query
+// failed the sync was a success and the links were gone, and the note's next
+// push removed them from the server, and so from every client.
+func TestKeywordsAreNotSynced(t *testing.T) {
 	pg := newServer(t)
 	a, b := newClient(t, "A", pg, "DEFAULT 1"), newClient(t, "B", pg, "DEFAULT 1")
-
-	a.exec("INSERT INTO keyword (title, uuid) VALUES ('urgent', 'kw-urgent');")
-	a.sync()
-	b.sync()
-	if b.count(b.s.MainDB, "SELECT COUNT(*) FROM keyword WHERE title='urgent';") != 1 {
-		t.Fatal("keyword never reached B")
+	server := func(query string, args ...interface{}) {
+		t.Helper()
+		if _, err := pg.Exec(query, args...); err != nil {
+			t.Fatalf("server: %s: %v", query, err)
+		}
 	}
 
-	a.exec("UPDATE keyword SET deleted=true, modified=datetime('now') WHERE title='urgent';")
+	id := a.addNote("heron", "wading bird")
 	a.sync()
 	b.sync()
-	if b.count(b.s.MainDB, "SELECT COUNT(*) FROM keyword WHERE title='urgent';") != 0 {
-		t.Error("keyword delete never reached B")
+	tid := a.tidOf(id)
+
+	// a keyword and a link to it, on A and on the server, as years of use left them
+	a.exec("INSERT INTO keyword (title, uuid, tid) VALUES ('wetland', 'kw-wetland', 7);")
+	a.exec("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES (?, 7, 'kw-wetland');", tid)
+	server("INSERT INTO keyword (tid, uuid, title) VALUES (7, 'kw-wetland', 'wetland');")
+	server("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES ($1, 7, 'kw-wetland');", tid)
+	if n := a.probe(); n != 0 {
+		t.Errorf("A's probe counts %d changes for a keyword on the server, which no sync applies", n)
+	}
+	server("ALTER TABLE task_keyword RENAME TO task_keyword_away;")
+	server("ALTER TABLE keyword RENAME TO keyword_away;")
+
+	links := func(c *testClient) int {
+		return c.count(c.s.MainDB, "SELECT COUNT(*) FROM task_keyword WHERE task_tid=?;", tid)
+	}
+	clean := func(c *testClient, when string) {
+		t.Helper()
+		if log := c.sync(); strings.Contains(log, "rror") {
+			t.Errorf("%s's sync %s:\n%s", c.name, when, log)
+		}
+	}
+
+	// the note pushed from A, pulled and pushed back by B, and pulled by A
+	a.edit(id, "long legs")
+	clean(a, "pushing the note")
+	clean(b, "pulling the note")
+	b.edit(b.idOf(tid), "longer legs")
+	clean(b, "pushing the note back")
+	clean(a, "pulling the note back")
+	if got := a.notes()["heron"]; got != "longer legs" {
+		t.Errorf("A has %q, want B's edit", got)
+	}
+	if n := links(a); n != 1 {
+		t.Errorf("A has %d keyword links on the note after pulling it, want the 1 it had", n)
+	}
+	if n := b.count(b.s.MainDB, "SELECT (SELECT COUNT(*) FROM keyword) + (SELECT COUNT(*) FROM task_keyword);"); n != 0 {
+		t.Errorf("B was given %d keyword rows", n)
+	}
+
+	// the note deleted on B: A's links go with A's row, which they refer to
+	b.remove(b.idOf(tid))
+	clean(b, "pushing the delete")
+	clean(a, "pulling the delete")
+	if _, there := a.notes()["heron"]; there {
+		t.Error("A still has the note B deleted")
+	}
+	if n := links(a); n != 0 {
+		t.Errorf("A has %d keyword links to a note it no longer has", n)
+	}
+
+	server("ALTER TABLE keyword_away RENAME TO keyword;")
+	server("ALTER TABLE task_keyword_away RENAME TO task_keyword;")
+	if n := a.count(pg, "SELECT COUNT(*) FROM task_keyword WHERE task_tid=$1;", tid); n != 1 {
+		t.Errorf("the server has %d keyword links on the note, want the 1 it had", n)
 	}
 }
 
@@ -452,15 +510,16 @@ func TestSearchIndexFollowsSync(t *testing.T) {
 	want(b, "wading", 0, "after pulling an edit")
 	want(b, "legs", 1, "after pulling an edit")
 
-	// a keyword, which is the index's tag column
+	// a keyword, which is the index's tag column: A's own, since keywords are
+	// not synced, and still what A finds the note by after a sync
 	a.exec("INSERT INTO keyword (title, uuid) VALUES ('wetland', 'kw-wetland');")
-	a.sync()
-	a.exec("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) SELECT ?, tid, uuid FROM keyword WHERE uuid='kw-wetland';", a.tidOf(id))
+	a.exec("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES (?, NULL, 'kw-wetland');", a.tidOf(id))
 	a.exec("UPDATE task SET modified=datetime('now') WHERE id=?;", id)
 	want(a, "wetland", 1, "after attaching a keyword")
 	a.sync()
 	b.sync()
-	want(b, "wetland", 1, "after pulling a keyword")
+	want(a, "wetland", 1, "after pushing a note with a keyword")
+	want(b, "wetland", 0, "after pulling a note with a keyword on another client")
 
 	a.remove(id)
 	a.sync()
@@ -649,39 +708,6 @@ func TestSameTitleCreatedOnTwoClientsMerges(t *testing.T) {
 				t.Errorf("the merge left something failing:\n%s", log)
 			}
 		})
-	}
-}
-
-// Keywords merge the same way, carrying their task_keyword rows along.
-func TestSameKeywordCreatedOnTwoClientsMerges(t *testing.T) {
-	pg := newServer(t)
-	a, b := newClient(t, "A", pg, "DEFAULT 1"), newClient(t, "B", pg, "DEFAULT 1")
-
-	id := b.addNote("tagged", "x")
-	b.sync()
-	tid := b.tidOf(id)
-	a.sync()
-
-	a.exec("INSERT INTO keyword (title, uuid) VALUES ('urgent', 'kw-A');")
-	a.sync()
-	b.hideServerChanges()
-	b.exec("INSERT INTO keyword (title, uuid, tid) VALUES ('urgent', 'kw-B', NULL);")
-	// What addTaskKeywordByUUID would have refused; written directly to
-	// exercise moving an existing association.
-	b.exec("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES (?, NULL, 'kw-B');", tid)
-	b.exec("UPDATE task SET modified=datetime('now') WHERE id=?;", id)
-	if log := b.sync(); strings.Contains(log, "**Error**") {
-		t.Fatalf("B's sync failed on the keyword clash:\n%s", log)
-	}
-	b.sync()
-
-	var n int
-	pg.QueryRow("SELECT COUNT(*) FROM task_keyword tk JOIN keyword k ON k.tid=tk.keyword_tid WHERE tk.task_tid=$1 AND k.title='urgent';", tid).Scan(&n)
-	if n != 1 {
-		t.Errorf("the keyword association did not reach the server under the merged keyword (rows: %d)", n)
-	}
-	if n := b.count(b.s.MainDB, "SELECT COUNT(*) FROM task_keyword WHERE keyword_uuid='kw-B';"); n != 0 {
-		t.Errorf("B still has %d task_keyword rows on the merged-away keyword", n)
 	}
 }
 

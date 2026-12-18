@@ -90,7 +90,6 @@ func TestFetchSaysWhenAResultBreaksOff(t *testing.T) {
 	const never = "\x00"
 	for _, tc := range []struct{ name, server, client string }{
 		{"the server's contexts", "FROM context WHERE modified", never},
-		{"the server's keywords", "FROM keyword WHERE modified", never},
 		{"the server's notes", "taskwarrior_uuid FROM task WHERE modified", never},
 		{"the server's deleted notes", "SELECT tid, title FROM task", never},
 		{"this client's folders", never, "FROM folder WHERE substr"},

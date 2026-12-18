@@ -2284,3 +2284,29 @@ repositories:
   (`internal/sync/fetch_test.go`), the first test of the sync engine that
   runs without Postgres; the default run of the suite covered 0.6% of the
   package until then, and 80% with `VIMANGO_TEST_PG`.
+- **Keywords are no longer synced.** Decided by Steve the same day: he has
+  not used keywords for years, neither vimango_hybrid nor the iOS app does
+  anything with them (checked: hybrid counts changed `keyword` rows in one
+  query and has no other use; the iOS app's sync never touched
+  `task_keyword`, by decision), and the first thing the review found was in
+  the code that carried them. That fault, which this removes instead of
+  mending: a pull deleted the `task_keyword` rows of every note it updated
+  and read them again from the server, and if that one query failed the
+  error was only written in the log. The sync was a success, the server
+  watermark moved, the links stayed deleted, and a later pull of the same
+  rows was "our own push coming back" and did nothing. The next edit of
+  such a note on that machine pushed its links, now none, over the
+  server's, and every other client then pulled that. Made to happen against
+  a throwaway Postgres with the server's `task_keyword` renamed for the
+  length of one sync: one link on A, B and the server before; none on any
+  of the three after B's next edit. Gone from `internal/sync/sync.go` (263
+  lines): keywords as a third kind of container (fetch, pull, push, merge
+  by title, delete), the refresh of links after a pull, the delete and
+  re-insert of them at a push, the keyword rows of `Probe`, and the five
+  helpers at the top of the file that were the oldest code in it. What is
+  left is two `DELETE`s of a note's local links when its row goes, which
+  the foreign key asks for. The tables and the search index's `tag` column
+  are untouched: what each machine and the server hold stays as it is.
+  Tests: `TestKeywordsAreNotSynced` (in place of
+  `TestKeywordDeletePropagates` and
+  `TestSameKeywordCreatedOnTwoClientsMerges`).

@@ -15,8 +15,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	"github.com/lib/pq"
 )
 
 // Constants for default container IDs
@@ -33,8 +31,18 @@ const (
 //
 // Sync does not maintain the client's search index. It is the task_fts
 // table in the client database, and triggers there (internal/localdb) follow
-// every row sync inserts, updates or deletes, and every keyword it attaches.
+// every row sync inserts, updates or deletes.
 // Until 2026-11-10 sync wrote the index itself, in a second database file.
+//
+// Keywords are not synced (since 2026-12-18). The keyword and task_keyword
+// tables are still in both databases, and sync reads and writes neither, on
+// either side, with one exception: when a note's row leaves the client its
+// task_keyword rows there go first, because they refer to it. Steve had
+// stopped using keywords, the iOS client never mirrored them, and the code
+// that carried them could lose them: a pull deleted the links of every note
+// it updated and read them again from the server, and when that one query
+// failed the sync was a success and the links were gone -- from the server
+// too, at the note's next push.
 type Syncer struct {
 	MainDB *sql.DB
 	PG     *sql.DB
@@ -57,7 +65,7 @@ func New(mainDB, pg *sql.DB, pgHost, pgDB string) *Syncer {
 // are kept package-private so the sync package is self-contained and does
 // not require a shared types package.
 
-// container is the in-flight representation of a context/folder/keyword.
+// container is the in-flight representation of a context or folder.
 type container struct {
 	id       int
 	tid      int
@@ -98,46 +106,28 @@ type newEntry struct {
 	taskwarriorUUID sql.NullString
 }
 
-// TaskKeywordPairs represents the relationship between tasks and keywords
-type TaskKeywordPairs struct {
-	taskTid     int
-	keywordTid  int
-	keywordUUID string
-}
-
-// KeywordTidUUID holds both tid and uuid for a keyword
-type KeywordTidUUID struct {
-	tid  int
-	uuid string
-}
-
 // syncChanges holds all changes detected during sync
 type syncChanges struct {
 	serverUpdatedContexts []container
 	serverDeletedContexts []container
 	serverUpdatedFolders  []container
 	serverDeletedFolders  []container
-	serverUpdatedKeywords []container
-	serverDeletedKeywords []container
 	serverUpdatedEntries  []newEntry
 	serverDeletedEntries  []entry
 	clientUpdatedContexts []container
 	clientDeletedContexts []container
 	clientUpdatedFolders  []container
 	clientDeletedFolders  []container
-	clientUpdatedKeywords []container
-	clientDeletedKeywords []container
 	clientUpdatedEntries  []newEntry
 	clientDeletedEntries  []entry
 }
 
-// containerType represents the type of container (context, folder, keyword)
+// containerType represents the type of container (context, folder)
 type containerType string
 
 const (
 	containerTypeContext containerType = "context"
 	containerTypeFolder  containerType = "folder"
-	containerTypeKeyword containerType = "keyword"
 )
 
 // truncate / tc are the same string-shortening helpers as in common.go.
@@ -158,93 +148,6 @@ func tc(s string, l int, b bool) string {
 		return s[:l] + e
 	}
 	return s
-}
-
-// ---------------------------------------------------------------------------
-
-func bulkInsert(dbase *sql.DB, query string, args []interface{}) (err error) {
-	stmt, err := dbase.Prepare(query)
-	if err != nil {
-		return fmt.Errorf("Error in bulkInsert Prepare: %v", err)
-	}
-
-	_, err = stmt.Exec(args...)
-	if err != nil {
-		return fmt.Errorf("Error in bulkInsert Exec: %v", err)
-	}
-
-	return
-}
-
-func createBulkInsertQueryTaskKeywordPairs(n int, tk []TaskKeywordPairs) (query string, args []interface{}) {
-	values := make([]string, n)
-	args = make([]interface{}, n*3)
-	pos := 0
-	for i, e := range tk {
-		values[i] = "(?, ?, ?)"
-		args[pos] = e.taskTid
-		args[pos+1] = e.keywordTid
-		args[pos+2] = e.keywordUUID
-		pos += 3
-	}
-	query = fmt.Sprintf("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES %s", strings.Join(values, ", "))
-	return
-}
-
-func getTaskKeywordPairsPQ(dbase *sql.DB, tids []int, plg io.Writer) []TaskKeywordPairs {
-	rows, err := dbase.Query("SELECT task_tid, keyword_tid, keyword_uuid FROM task_keyword WHERE task_tid = ANY($1);", pq.Array(tids))
-	if err != nil {
-		fmt.Fprintf(plg, "Error in getTaskKeywordPairsPQ: %v\n", err)
-		return []TaskKeywordPairs{}
-	}
-	tkPairs := make([]TaskKeywordPairs, 0)
-	for rows.Next() {
-		var tk TaskKeywordPairs
-		var keywordUUID sql.NullString
-		rows.Scan(
-			&tk.taskTid,
-			&tk.keywordTid,
-			&keywordUUID,
-		)
-		tk.keywordUUID = keywordUUID.String
-		tkPairs = append(tkPairs, tk)
-	}
-	return tkPairs
-}
-
-// taskKeywordTidsAndUUIDs returns both tid and uuid for keywords associated with a task.
-func taskKeywordTidsAndUUIDs(dbase *sql.DB, plg io.Writer, taskTid int) []KeywordTidUUID {
-	rows, err := dbase.Query("SELECT keyword.tid, keyword.uuid FROM task_keyword LEFT OUTER JOIN keyword ON "+
-		"keyword.tid=task_keyword.keyword_tid WHERE task_keyword.task_tid=?;", taskTid)
-	if err != nil {
-		fmt.Fprintf(plg, "Error in taskKeywordTidsAndUUIDs: %v\n", err)
-		return []KeywordTidUUID{}
-	}
-	defer rows.Close()
-
-	result := []KeywordTidUUID{}
-	for rows.Next() {
-		var kw KeywordTidUUID
-		var tid sql.NullInt64
-		var uuid sql.NullString
-		err = rows.Scan(&tid, &uuid)
-		if err == nil {
-			kw.tid = int(tid.Int64)
-			kw.uuid = uuid.String
-			result = append(result, kw)
-		}
-	}
-	return result
-}
-
-func insertTaskKeywordTids(dbase *sql.DB, plg io.Writer, keywordTid, entryTid int, keywordUUID string) error {
-	_, err := dbase.Exec("INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES ($1, $2, $3);",
-		entryTid, keywordTid, keywordUUID)
-	if err != nil {
-		return fmt.Errorf("inserting server task_keyword (task %d, keyword %d): %v", entryTid, keywordTid, err)
-	}
-	fmt.Fprintf(plg, "Inserted into task_keyword entry tid **%d**, keyword_tid **%d**, keyword_uuid %s\n", entryTid, keywordTid, keywordUUID)
-	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -349,15 +252,6 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		return nil, err
 	}
 
-	changes.serverUpdatedKeywords, err = s.fetchServerContainers(containerTypeKeyword, serverTime, false, lg)
-	if err != nil {
-		return nil, err
-	}
-	changes.serverDeletedKeywords, err = s.fetchServerContainers(containerTypeKeyword, serverTime, true, lg)
-	if err != nil {
-		return nil, err
-	}
-
 	// Fetch server entries
 	// added as SQLite's format, the one every local writer uses: scanned
 	// as a time, database/sql would turn it into RFC 3339 ("…T…Z", with a
@@ -421,15 +315,6 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 		return nil, err
 	}
 	changes.clientDeletedFolders, err = s.fetchClientContainers(containerTypeFolder, clientTime, true, lg)
-	if err != nil {
-		return nil, err
-	}
-
-	changes.clientUpdatedKeywords, err = s.fetchClientContainers(containerTypeKeyword, clientTime, false, lg)
-	if err != nil {
-		return nil, err
-	}
-	changes.clientDeletedKeywords, err = s.fetchClientContainers(containerTypeKeyword, clientTime, true, lg)
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +399,6 @@ func (s *Syncer) dropSeen(changes *syncChanges) error {
 	}{
 		{containerTypeContext, &changes.serverUpdatedContexts, &changes.serverDeletedContexts},
 		{containerTypeFolder, &changes.serverUpdatedFolders, &changes.serverDeletedFolders},
-		{containerTypeKeyword, &changes.serverUpdatedKeywords, &changes.serverDeletedKeywords},
 	} {
 		var updated, deleted []container
 		for _, c := range *set.updated {
@@ -598,20 +482,6 @@ func (changes *syncChanges) reportChanges(lg io.Writer) int {
 		fmt.Fprint(lg, "- No `Folders` deleted.\n")
 	}
 
-	if len(changes.serverUpdatedKeywords) > 0 {
-		totalChanges += len(changes.serverUpdatedKeywords)
-		fmt.Fprintf(lg, "- Updated `Keywords`: %d\n", len(changes.serverUpdatedKeywords))
-	} else {
-		fmt.Fprint(lg, "- No `Keywords` updated.\n")
-	}
-
-	if len(changes.serverDeletedKeywords) > 0 {
-		totalChanges += len(changes.serverDeletedKeywords)
-		fmt.Fprintf(lg, "- Deleted server `Keywords`: %d\n", len(changes.serverDeletedKeywords))
-	} else {
-		fmt.Fprint(lg, "- No `Keywords` deleted.\n")
-	}
-
 	if len(changes.serverUpdatedEntries) > 0 {
 		totalChanges += len(changes.serverUpdatedEntries)
 		fmt.Fprintf(lg, "- Updated `Entries`: %d\n", len(changes.serverUpdatedEntries))
@@ -671,26 +541,6 @@ func (changes *syncChanges) reportChanges(lg io.Writer) int {
 		}
 	} else {
 		fmt.Fprint(lg, "- No `Folders` deleted.\n")
-	}
-
-	if len(changes.clientUpdatedKeywords) > 0 {
-		totalChanges += len(changes.clientUpdatedKeywords)
-		fmt.Fprintf(lg, "- Updated `Keywords`: %d\n", len(changes.clientUpdatedKeywords))
-		for _, c := range changes.clientUpdatedKeywords {
-			fmt.Fprintf(lg, "    - id: %d; tid: %d %q; modified: %v\n", c.id, c.tid, tc(c.title, 15, true), tc(c.modified, 19, false))
-		}
-	} else {
-		fmt.Fprint(lg, "- No `Keywords` updated.\n")
-	}
-
-	if len(changes.clientDeletedKeywords) > 0 {
-		totalChanges += len(changes.clientDeletedKeywords)
-		fmt.Fprintf(lg, "- Deleted `Keywords`: %d\n", len(changes.clientDeletedKeywords))
-		for _, e := range changes.clientDeletedKeywords {
-			fmt.Fprintf(lg, "    - id: %d tid: %d *%q*\n", e.id, e.tid, truncate(e.title, 15))
-		}
-	} else {
-		fmt.Fprint(lg, "- No `Keywords` deleted.\n")
 	}
 
 	if len(changes.clientUpdatedEntries) > 0 {
@@ -772,7 +622,7 @@ type execer interface {
 // vimango-sync (hybrid's path) never goes through the TUI's startup
 // migrations.
 func (s *Syncer) ensureSyncColumns() error {
-	for _, t := range []string{"task", "context", "folder", "keyword"} {
+	for _, t := range []string{"task", "context", "folder"} {
 		if err := s.ensureColumn(t, "server_modified"); err != nil {
 			return err
 		}
@@ -908,7 +758,7 @@ func (s *Syncer) markPushed(table string, id int, fetchedModified, serverModifie
 //
 //   - The same title created on two clients before either synced. They mean
 //     the same container, so the second client adopts the server's row and
-//     moves its own references (tasks, task_keyword) onto it.
+//     moves the tasks that refer to its own row onto it.
 //   - A title still held by a server tombstone (titles stay UNIQUE across
 //     deleted rows). The tombstone's title is freed — renamed to
 //     "deleted-<tid>" without bumping modified, so no client sees a change.
@@ -1041,9 +891,9 @@ func (s *Syncer) revertRename(ct containerType, lc *localContainer, r *run, lg i
 
 // adoptServerContainer folds a local container that never reached the
 // server into the server's container with the same title: the local row
-// becomes it (or is merged into the local copy of it), and every task and
-// task_keyword reference moves over. Moved tasks are touched so the new
-// reference is pushed.
+// becomes it (or is merged into the local copy of it), and every task that
+// refers to it moves over. Moved tasks are touched so the new reference is
+// pushed.
 func (s *Syncer) adoptServerContainer(ct containerType, lc *localContainer, sc container, r *run, lg io.Writer) error {
 	var target string
 	merged := false
@@ -1069,27 +919,13 @@ func (s *Syncer) adoptServerContainer(ct containerType, lc *localContainer, sc c
 		}
 
 		if lc.uuid != target {
-			if ct == containerTypeKeyword {
-				if _, err := tx.Exec("UPDATE task SET modified=datetime('now') WHERE tid IN "+
-					"(SELECT task_tid FROM task_keyword WHERE keyword_uuid=?);", lc.uuid); err != nil {
-					return false, err
-				}
-				if _, err := tx.Exec("UPDATE OR IGNORE task_keyword SET keyword_uuid=?, keyword_tid=? WHERE keyword_uuid=?;",
-					target, sc.tid, lc.uuid); err != nil {
-					return false, err
-				}
-				if _, err := tx.Exec("DELETE FROM task_keyword WHERE keyword_uuid=?;", lc.uuid); err != nil {
-					return false, err
-				}
-			} else {
-				field := "context_uuid"
-				if ct == containerTypeFolder {
-					field = "folder_uuid"
-				}
-				if _, err := tx.Exec(fmt.Sprintf("UPDATE task SET %[1]s=?, modified=datetime('now') WHERE %[1]s=?;", field),
-					target, lc.uuid); err != nil {
-					return false, err
-				}
+			field := "context_uuid"
+			if ct == containerTypeFolder {
+				field = "folder_uuid"
+			}
+			if _, err := tx.Exec(fmt.Sprintf("UPDATE task SET %[1]s=?, modified=datetime('now') WHERE %[1]s=?;", field),
+				target, lc.uuid); err != nil {
+				return false, err
 			}
 		}
 		if merged {
@@ -1278,50 +1114,13 @@ func (s *Syncer) withTx(fn func(tx *sql.Tx) (bool, error)) (bool, error) {
 	return true, tx.Commit()
 }
 
-// syncEntriesToClient applies entries the server changed, then refreshes
-// their keywords. (The search index follows by trigger.)
+// syncEntriesToClient applies entries the server changed. (The search index
+// follows by trigger.) The keyword links a note has here are left as they are.
 func (s *Syncer) syncEntriesToClient(entries []newEntry, r *run, lg io.Writer) {
-	var applied []newEntry
 	for _, e := range entries {
-		ok, err := s.applyServerEntry(e, r, lg)
-		if err != nil {
+		if _, err := s.applyServerEntry(e, r, lg); err != nil {
 			r.pullFailures++
 			fmt.Fprintf(lg, "**Error** applying server entry %q with tid %d: %v\n", truncate(e.title, 15), e.tid, err)
-			continue
-		}
-		if ok {
-			applied = append(applied, e)
-		}
-	}
-
-	if len(applied) == 0 {
-		return
-	}
-
-	tids := make([]int, len(applied))
-	tidsIf := make([]interface{}, len(applied))
-	for i := range applied {
-		tids[i] = applied[i].tid
-		tidsIf[i] = applied[i].tid
-	}
-
-	// Delete existing keywords for updated tasks
-	in := "?" + strings.Repeat(",?", len(tids)-1)
-	stmt := fmt.Sprintf("DELETE FROM task_keyword WHERE task_tid IN (%s);", in)
-	_, err := s.MainDB.Exec(stmt, tidsIf...)
-	if err != nil {
-		fmt.Fprintf(lg, "Error deleting from client task_keyword for tids: %v: %v\n", tids, err)
-	}
-
-	// Update keywords
-	tks := getTaskKeywordPairsPQ(s.PG, tids, lg)
-	if len(tks) != 0 {
-		query, args := createBulkInsertQueryTaskKeywordPairs(len(tks), tks)
-		err = bulkInsert(s.MainDB, query, args)
-		if err != nil {
-			fmt.Fprintf(lg, "%v\n", err)
-		} else {
-			fmt.Fprintf(lg, "Keywords updated for task tids: %v\n", tids)
 		}
 	}
 }
@@ -1564,15 +1363,6 @@ func (s *Syncer) pushEntry(e newEntry, r *run, lg io.Writer) (deferred bool, err
 		fmt.Fprintf(lg, "Updated server entry *%q* with tid **%d** context_uuid: %s folder_uuid: %s\n", truncate(e.title, 15), tid, e.context_uuid, e.folder_uuid)
 	}
 
-	// Update the server entry's keywords
-	if _, err := s.PG.Exec("DELETE FROM task_keyword WHERE task_tid=$1;", tid); err != nil {
-		return false, fmt.Errorf("deleting server task_keyword rows for tid %d: %v", tid, err)
-	}
-	for _, kw := range taskKeywordTidsAndUUIDs(s.MainDB, lg, tid) {
-		if err := insertTaskKeywordTids(s.PG, lg, kw.tid, tid, kw.uuid); err != nil {
-			return false, err
-		}
-	}
 	return false, nil
 }
 
@@ -1606,6 +1396,8 @@ func (s *Syncer) removeServerDeleted(e entry, r *run, lg io.Writer) error {
 					return false, err
 				}
 			}
+			// The keyword links the note has here refer to its row and go with
+			// it; that is all sync has to do with keywords.
 			if _, err := tx.Exec("DELETE FROM task_keyword WHERE task_tid=?;", e.tid); err != nil {
 				return false, err
 			}
@@ -1679,9 +1471,8 @@ func (s *Syncer) pushDelete(e entry, r *run, lg io.Writer) (deferred bool, err e
 		} else {
 			fmt.Fprintf(lg, "Updated server entry %q with tid %d to **deleted = true**\n", truncate(e.title, 15), e.tid)
 		}
-		if _, err = s.PG.Exec("DELETE FROM task_keyword WHERE task_tid=$1;", e.tid); err != nil {
-			fmt.Fprintf(lg, "Error deleting task_keyword server rows where entry tid = %d: %v\n", e.tid, err)
-		}
+		// The local keyword links refer to the row that is about to go. The
+		// server's are left: its row stays, as a tombstone.
 		if _, err = s.MainDB.Exec("DELETE FROM task_keyword WHERE task_tid=?;", e.tid); err != nil {
 			return false, fmt.Errorf("deleting client task_keyword rows: %v", err)
 		}
@@ -1789,43 +1580,6 @@ func (s *Syncer) deleteContainerFromBoth(ct containerType, c container, isServer
 	return nil
 }
 
-// deleteKeywordFromBoth deletes a keyword from both server and client, including task_keyword relationships
-func (s *Syncer) deleteKeywordFromBoth(c container, isServerDeleted bool, lg io.Writer) error {
-	if !isServerDeleted {
-		_, err := s.PG.Exec("DELETE FROM task_keyword WHERE keyword_tid=$1;", c.tid)
-		if err != nil {
-			return fmt.Errorf("deleting from task_keyword server keyword_tid: %d: %v", c.tid, err)
-		}
-	}
-
-	_, err := s.MainDB.Exec("DELETE FROM task_keyword WHERE keyword_tid=?;", c.tid)
-	if err != nil {
-		return fmt.Errorf("deleting from task_keyword client keyword_tid: %d: %v", c.tid, err)
-	}
-
-	if isServerDeleted {
-		// Delete from client only
-		_, err = s.MainDB.Exec("DELETE FROM keyword WHERE tid=?", c.tid)
-		if err != nil {
-			return fmt.Errorf("deleting client keyword with tid = %d: %v", c.tid, err)
-		}
-		fmt.Fprintf(lg, "Deleted client keyword %q with tid %d\n", truncate(c.title, 15), c.tid)
-	} else {
-		// Mark as deleted on server, delete from client
-		_, err = s.PG.Exec("UPDATE keyword SET deleted=true, modified=now() WHERE tid=$1", c.tid)
-		if err != nil {
-			return fmt.Errorf("setting server keyword %q with tid %d to deleted: %v", c.title, c.tid, err)
-		}
-
-		_, err = s.MainDB.Exec("DELETE FROM keyword WHERE id=?", c.id)
-		if err != nil {
-			return fmt.Errorf("deleting client keyword %q with id %d: %v", c.title, c.id, err)
-		}
-		fmt.Fprintf(lg, "Deleted client keyword %q: id %d and updated server keyword with tid %d to deleted = true\n", c.title, c.id, c.tid)
-	}
-	return nil
-}
-
 // Probe reports how many server-side rows a sync would apply — "is the
 // remote ahead of us?" — without applying anything.
 //
@@ -1840,7 +1594,8 @@ func (s *Syncer) deleteKeywordFromBoth(c container, isServerDeleted bool, lg io.
 // bare `modified > watermark` count would include our own recent pushes;
 // each stamp is compared with the server_modified the local row holds
 // instead, as the iOS client's probe does. A tombstone for a row we don't
-// have counts for nothing, since applying it is a no-op.
+// have counts for nothing, since applying it is a no-op. Keywords are left
+// out: no sync applies them, so none could bring the count back down.
 //
 // Returns the change count. Any error means "unknown", never zero.
 func (s *Syncer) Probe() (int, error) {
@@ -1859,8 +1614,7 @@ func (s *Syncer) Probe() (int, error) {
 	rows, err := s.PG.Query(`
 		SELECT 'task', tid, modified::text, deleted FROM task WHERE modified > $1
 		UNION ALL SELECT 'context', tid, modified::text, deleted FROM context WHERE modified > $1
-		UNION ALL SELECT 'folder', tid, modified::text, deleted FROM folder WHERE modified > $1
-		UNION ALL SELECT 'keyword', tid, modified::text, deleted FROM keyword WHERE modified > $1;`, serverTime)
+		UNION ALL SELECT 'folder', tid, modified::text, deleted FROM folder WHERE modified > $1;`, serverTime)
 	if err != nil {
 		return 0, fmt.Errorf("fetching server changes since %s: %v", serverTime, err)
 	}
@@ -1968,10 +1722,10 @@ func (s *Syncer) Synchronize(reportOnly bool) (log string, err error) {
 		prevClient: clientTime,
 		resolved:   map[int]bool{},
 		resolvedContainers: map[containerType]map[int]bool{
-			containerTypeContext: {}, containerTypeFolder: {}, containerTypeKeyword: {},
+			containerTypeContext: {}, containerTypeFolder: {},
 		},
 		remap: map[containerType]map[string]string{
-			containerTypeContext: {}, containerTypeFolder: {}, containerTypeKeyword: {},
+			containerTypeContext: {}, containerTypeFolder: {},
 		},
 	}
 	// The next run's watermarks are taken now, before any work (see run).
@@ -2020,27 +1774,19 @@ func (s *Syncer) Synchronize(reportOnly bool) (log string, err error) {
 	// below only sends what the pull left dirty, plus conflict copies.
 	s.syncContainersToClient(containerTypeContext, changes.serverUpdatedContexts, r, &lg)
 	s.syncContainersToClient(containerTypeFolder, changes.serverUpdatedFolders, r, &lg)
-	s.syncContainersToClient(containerTypeKeyword, changes.serverUpdatedKeywords, r, &lg)
 	s.syncEntriesToClient(changes.serverUpdatedEntries, r, &lg)
 	s.deleteServerEntriesFromClient(changes.serverDeletedEntries, r, &lg)
 
 	// Push: client -> server. Containers first, so tasks can reference them.
 	s.syncContainersToServer(containerTypeContext, changes.clientUpdatedContexts, r, &lg)
 	s.syncContainersToServer(containerTypeFolder, changes.clientUpdatedFolders, r, &lg)
-	s.syncContainersToServer(containerTypeKeyword, changes.clientUpdatedKeywords, r, &lg)
 	s.syncEntriesToServer(changes.clientUpdatedEntries, r, &lg)
 	s.deleteClientEntriesFromServer(changes.clientDeletedEntries, r, &lg)
 
 	// Delete containers
 	serverDeleted := func(ct containerType, cs []container, field string) {
 		for _, c := range cs {
-			var derr error
-			if ct == containerTypeKeyword {
-				derr = s.deleteKeywordFromBoth(c, true, &lg)
-			} else {
-				derr = s.deleteContainerFromBoth(ct, c, true, field, &lg)
-			}
-			if derr != nil {
+			if derr := s.deleteContainerFromBoth(ct, c, true, field, &lg); derr != nil {
 				r.pullFailures++
 				fmt.Fprintf(&lg, "**Error** applying server delete of %s %q: %v\n", ct, c.title, derr)
 			}
@@ -2048,13 +1794,7 @@ func (s *Syncer) Synchronize(reportOnly bool) (log string, err error) {
 	}
 	clientDeleted := func(ct containerType, cs []container, field string) {
 		for _, c := range cs {
-			var derr error
-			if ct == containerTypeKeyword {
-				derr = s.deleteKeywordFromBoth(c, false, &lg)
-			} else {
-				derr = s.deleteContainerFromBoth(ct, c, false, field, &lg)
-			}
-			if derr != nil {
+			if derr := s.deleteContainerFromBoth(ct, c, false, field, &lg); derr != nil {
 				r.pushFailures++
 				fmt.Fprintf(&lg, "**Error** pushing delete of %s %q, will retry next sync: %v\n", ct, c.title, derr)
 				s.touch(string(ct), c.id, r, &lg)
@@ -2065,8 +1805,6 @@ func (s *Syncer) Synchronize(reportOnly bool) (log string, err error) {
 	clientDeleted(containerTypeContext, changes.clientDeletedContexts, "context_tid")
 	serverDeleted(containerTypeFolder, changes.serverDeletedFolders, "folder_tid")
 	clientDeleted(containerTypeFolder, changes.clientDeletedFolders, "folder_tid")
-	serverDeleted(containerTypeKeyword, changes.serverDeletedKeywords, "")
-	clientDeleted(containerTypeKeyword, changes.clientDeletedKeywords, "")
 
 	fmt.Fprint(&lg, "\n## Outcome\n")
 	fmt.Fprintf(&lg, "- Conflicts (local version saved as a \"(conflict date)\" note): **%d**\n", r.conflicts)
