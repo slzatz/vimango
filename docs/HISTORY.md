@@ -2381,3 +2381,28 @@ repositories:
   `organizer_titles_test.go`; `TestWriteGivesANewRowItsNote` now changes its
   title by typing, since a title written into the row by hand is put back
   from the buffer at the next key.
+- **A title that was not saved is still to be saved.** From the review.
+  Enter on a changed row called `writeTitle`, which showed the error of a
+  save that failed and returned nothing, and the key handlers then marked
+  the row saved whatever had happened. And one failure was not an error at
+  all: the store's `SetTitle` and `RenameContainer` ran an `UPDATE` and
+  returned its error, and an `UPDATE` that matches no row has none, so the
+  title of a note deleted underneath (a sync, another window) was reported
+  as "Updated title for id: 1", by Enter and by `:w`. Either way the row
+  looked saved, the title was nowhere, and `:q` had nothing to warn of. In
+  the TUI on a copy of the database, a context renamed to another's title:
+  before, an error on the right and then `:q` ended the organizer; after,
+  "Not saved: that title is in use", the row still marked, and `:q` says
+  "No db write since last change". Now `saveRow` is the one place a row
+  becomes saved, used by Enter and by `:w`; the two store methods answer
+  `ErrNotFound` as `SetNote` has since the editor's save was fixed;
+  `addEntry` and `saveContainerTitle` are gone into it. With it, two things
+  `:w` did not do: in a list of contexts or folders it returned without a
+  word, and it is now the same save (after `g~G` there, Enter row by row
+  was the only way); and it says how many rows it could not save and why,
+  where the last error was overwritten by the list of ids. The messages of
+  a save are reworded ("Saved the title of note 5", "New context saved
+  with id 7") and all on the left: the container's used to be on the right
+  and said "New (new) container written" for a rename too. Tests:
+  `organizer_save_test.go`, and in `internal/store` the two methods on a
+  row that is not there.

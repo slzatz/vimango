@@ -516,38 +516,33 @@ func (o *Organizer) openFolder(ex exArgs) {
 	o.command = ""
 }
 
+// write is ":w": every row with a title not saved is saved (saveRow), in a
+// list of notes or of containers, and the message line says which were and,
+// of those that were not, how many and why the last one.
 func (o *Organizer) write(ex exArgs) {
-	var updated_rows []int
-	if o.view != TASK {
-		return
-	}
+	var saved []int
+	var failed int
+	var why error
 	for i := range o.rows {
 		// the row itself, not a copy: a new note's id has to land in the list
 		row := &o.rows[i]
 		if !row.dirty {
 			continue
 		}
-		if row.id != -1 {
-			if err := o.Store.SetTitle(row.id, row.title); err != nil {
-				o.ShowMessage(BL, "Error updating title: id %d: %v", row.id, err)
-				continue
-			}
-		} else {
-			contextUUID, folderUUID := o.newEntryContainers()
-			if err := o.addEntry(row, contextUUID, folderUUID); err != nil {
-				o.ShowMessage(BL, "Error inserting title %q: %v", row.title, err)
-				continue
-			}
+		if err := o.saveRow(row); err != nil {
+			failed, why = failed+1, err
+			continue
 		}
-		row.dirty = false
-		updated_rows = append(updated_rows, row.id)
+		saved = append(saved, row.id)
 	}
-	if len(updated_rows) == 0 {
+	switch {
+	case failed > 0:
+		o.ShowMessage(BL, "%d not saved: %s (saved %v)", failed, whyNotSaved(why), saved)
+	case len(saved) == 0:
 		o.ShowMessage(BL, "There were no rows to update")
-	} else {
-		o.ShowMessage(BL, "These ids were updated: %v", updated_rows)
+	default:
+		o.ShowMessage(BL, "These ids were updated: %v", saved)
 	}
-	//o.mode = o.last_mode
 	o.mode = NORMAL
 	o.command_line = ""
 }

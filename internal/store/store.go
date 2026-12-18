@@ -146,10 +146,18 @@ func (s *Store) Exists(id int) (bool, error) {
 	return exists, err
 }
 
-// SetTitle renames a note.
+// SetTitle renames a note. As with SetNote, an UPDATE that matched no row is
+// ErrNotFound and not the success SQLite calls it: the note was deleted while
+// its row was in a list.
 func (s *Store) SetTitle(id int, title string) error {
-	_, err := s.db.Exec("UPDATE task SET title=?, modified=datetime('now') WHERE id=?", title, id)
-	return err
+	res, err := s.db.Exec("UPDATE task SET title=?, modified=datetime('now') WHERE id=?", title, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("note %d is no longer in the database: %w", id, ErrNotFound)
+	}
+	return nil
 }
 
 // Add makes a new note with a title and no text, in a context and a folder
@@ -561,13 +569,21 @@ func (s *Store) AddContainer(kind Kind, title string, star bool) (id int, err er
 	return id, err
 }
 
-// RenameContainer changes a container's title.
+// RenameContainer changes a container's title. ErrNotFound when none of the
+// kind has the id, as for SetTitle; a title another one has is the database's
+// error (UNIQUE).
 func (s *Store) RenameContainer(kind Kind, id int, title string) error {
 	if err := kind.check(true); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(fmt.Sprintf("UPDATE %s SET title=?, modified=datetime('now') WHERE id=?", kind), title, id)
-	return err
+	res, err := s.db.Exec(fmt.Sprintf("UPDATE %s SET title=?, modified=datetime('now') WHERE id=?", kind), title, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("%s %d is no longer in the database: %w", kind, id, ErrNotFound)
+	}
+	return nil
 }
 
 // notFound turns the database's "no rows" into ErrNotFound, saying what was

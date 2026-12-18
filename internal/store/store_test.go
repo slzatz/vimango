@@ -151,6 +151,7 @@ func TestANoteThatIsNotThere(t *testing.T) {
 		"FolderOf":     second(s.FolderOf(gone)),
 		"Copy":         second(s.Copy(gone)),
 		"SetNote":      s.SetNote(gone, "text"),
+		"SetTitle":     s.SetTitle(gone, "title"),
 		"TitleForTID":  second(s.TitleForTID(gone)),
 	} {
 		if !errors.Is(err, ErrNotFound) {
@@ -277,6 +278,11 @@ func TestContainers(t *testing.T) {
 	}
 	if id, _ := s.ContainerUUID(Folder, "none"); id != localdb.DefaultFolderUUID {
 		t.Errorf("folder none is %s", id)
+	}
+
+	// renaming one that is not there is not a rename
+	if err := s.RenameContainer(Context, 4242, "nobody"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RenameContainer of a context that is not there: %v, want ErrNotFound", err)
 	}
 
 	// a container of notes is not a table of notes

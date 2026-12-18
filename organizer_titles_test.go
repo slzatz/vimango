@@ -104,15 +104,7 @@ func TestTitleListKeepsItsLines(t *testing.T) {
 // that changes more than the line under the cursor, or another line, leaves
 // rows that say so.
 func TestRowsFollowVimsBuffer(t *testing.T) {
-	unsaved := func(o *Organizer) string {
-		var rows []string
-		for _, r := range o.rows {
-			if r.dirty {
-				rows = append(rows, r.title)
-			}
-		}
-		return strings.Join(rows, " ")
-	}
+	unsaved := unsavedRows
 
 	// every line an operator changed
 	o, ids := newDBOrganizer(t, "alpha", "bravo", "charlie")

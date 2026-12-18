@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
@@ -75,55 +74,33 @@ func (o *Organizer) scroll() (offset_changed bool) {
 	return prev_offset != o.rowoff
 }
 
+// writeTitle is Enter on a row: its title is saved if it is not (saveRow),
+// and the message line says what came of it. The row stays one to be saved
+// when the save failed, so Enter again tries again and :q warns.
 func (o *Organizer) writeTitle() {
 	row := &o.rows[o.fr]
-	var msg string
 	if !row.dirty {
 		o.ShowMessage(BR, "Row has not been changed")
 		return
 	}
-
-	if o.view == TASK {
-		if row.id != -1 {
-			err := o.Store.SetTitle(row.id, row.title)
-			if err != nil {
-				o.ShowMessage(BL, "Error updating title: id %d: %v", row.id, err)
-			} else {
-				o.ShowMessage(BL, "Updated title for id: %d", row.id)
-			}
-			if o.taskview == BY_FIND {
-				o.refreshMarkedTitle(row)
-			}
-		} else {
-			contextUUID, folderUUID := o.newEntryContainers()
-			err := o.addEntry(row, contextUUID, folderUUID)
-			if err != nil {
-				o.ShowMessage(BL, "Error inserting new title id %d: %v", row.id, err)
-			} else {
-				o.ShowMessage(BL, "New (new) title written to db with id: %d", row.id)
-			}
-			if o.taskview == BY_FIND {
-				o.refreshMarkedTitle(row)
-			}
-		}
-	} else {
-		if !row.dirty {
-			o.ShowMessage(BL, "Row has not been changed")
-			return
-		}
-		err := o.saveContainerTitle(row)
-		if err != nil {
-			msg = fmt.Sprintf("Error inserting into DB: %v", err)
-		} else {
-			msg = fmt.Sprintf("New (new) container written to db with id: %d", row.id)
-		}
+	what := "note"
+	if o.view != TASK {
+		what = o.view.String()
 	}
+	isNew := row.id == -1
+	err := o.saveRow(row)
 
 	o.command = ""
-
-	//sess.showOrgMessage("Updated id %d to %s (+fts if Entry)", row.id, truncate(row.title, 15))
 	o.refreshScreen()
-	o.ShowMessage(BR, "%s", msg)
+	o.ShowMessage(BR, "")
+	switch {
+	case err != nil:
+		o.ShowMessage(BL, "Not saved: %s", whyNotSaved(err))
+	case isNew:
+		o.ShowMessage(BL, "New %s saved with id %d", what, row.id)
+	default:
+		o.ShowMessage(BL, "Saved the title of %s %d", what, row.id)
+	}
 }
 
 func (o *Organizer) clearMarkedEntries() {

@@ -184,29 +184,44 @@ func (o *Organizer) newEntryContainers() (contextUUID, folderUUID string) {
 	return contextUUID, folderUUID
 }
 
-// addEntry writes a row that is not yet in the database as a new note, in the
-// context or folder the list is of, and gives the row its id.
-func (o *Organizer) addEntry(row *Row, contextUUID, folderUUID string) error {
-	id, err := o.Store.Add(row.title, row.star, contextUUID, folderUUID)
-	if err != nil {
-		return err
+// saveRow writes a row whose title is not saved: a note's title or a
+// container's, or the note or container itself when the row is new (id -1),
+// a new note going where the list is. **It is the one place a row becomes
+// saved**, and only when the database took it: Enter and :w both come here,
+// and neither clears Row.dirty itself. Until 2026-12-18 Enter cleared it
+// whatever the save had answered, so a title the database refused (a context
+// renamed to a title in use) or had no row for (a note a sync removed) looked
+// saved, and :q had nothing to warn of.
+func (o *Organizer) saveRow(row *Row) error {
+	id, err := row.id, error(nil)
+	switch {
+	case o.view != TASK && id == -1:
+		id, err = o.Store.AddContainer(o.view.kind(), row.title, row.star)
+	case o.view != TASK:
+		err = o.Store.RenameContainer(o.view.kind(), id, row.title)
+	case id == -1:
+		contextUUID, folderUUID := o.newEntryContainers()
+		id, err = o.Store.Add(row.title, row.star, contextUUID, folderUUID)
+	default:
+		err = o.Store.SetTitle(id, row.title)
 	}
-	row.id = id
-	row.dirty = false
+	if err != nil {
+		return err // and the row is as it was: not saved, and new if it was new
+	}
+	row.id, row.dirty = id, false
+	if o.view == TASK && o.taskview == BY_FIND {
+		o.refreshMarkedTitle(row)
+	}
 	return nil
 }
 
-// saveContainerTitle writes a container row's title: a rename, or a new
-// container if the row is not in the database yet.
-func (o *Organizer) saveContainerTitle(row *Row) error {
-	if row.id != -1 {
-		return o.Store.RenameContainer(o.view.kind(), row.id, row.title)
+// whyNotSaved is a save's error in the room the message line has.
+func whyNotSaved(err error) string {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return "no longer in the database"
+	case strings.Contains(err.Error(), "UNIQUE constraint failed"):
+		return "that title is in use"
 	}
-	id, err := o.Store.AddContainer(o.view.kind(), row.title, row.star)
-	if err != nil {
-		return err
-	}
-	row.id = id
-	row.dirty = false
-	return nil
+	return err.Error()
 }

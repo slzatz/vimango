@@ -104,11 +104,9 @@ func (o *Organizer) redrawFor(changed []int) RedrawScope {
 func (o *Organizer) InsertModeKeyHandler(c int) (redraw RedrawScope) {
 	redraw = RedrawPartial
 	if c == '\r' {
-		o.writeTitle() // now updates ftsTitle if taskview == BY_FIND
+		o.writeTitle() // (the row is saved only if the database took it: saveRow)
 		vim.SendKey("<esc>")
 		o.mode = NORMAL
-		row := &o.rows[o.fr]
-		row.dirty = false
 		o.command = ""
 		return RedrawPartial // was RedrawFull
 	}
@@ -136,9 +134,8 @@ func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
 		o.command = ""
 		row := &o.rows[o.fr]
 		if row.dirty {
-			o.writeTitle() // now updates ftsTitle if taskview == BY_FIND
+			o.writeTitle()
 			vim.SendKey("<esc>")
-			row.dirty = false
 			redraw = RedrawPartial
 			return
 		}
