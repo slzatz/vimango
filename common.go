@@ -274,7 +274,6 @@ const (
 	TASK View = iota
 	CONTEXT
 	FOLDER
-	KEYWORD
 	//SYNC_LOG_VIEW
 )
 
@@ -283,7 +282,6 @@ func (v View) String() string {
 		"task",
 		"context",
 		"folder",
-		"keyword",
 	}[v]
 }
 
@@ -291,7 +289,6 @@ func (v View) String() string {
 const (
 	BY_CONTEXT = iota
 	BY_FOLDER
-	BY_KEYWORD
 	BY_JOIN
 	BY_RECENT
 	BY_FIND

@@ -372,7 +372,6 @@ func (o *Organizer) drawStatusBar() {
 	var str string
 	var id int
 	var title string
-	var keywords string
 	if len(o.rows) > 0 {
 		switch o.view {
 		case TASK:
@@ -391,15 +390,11 @@ func (o *Organizer) drawStatusBar() {
 			case BY_RECENT:
 				str = fmt.Sprintf("Recent: %s[c] %s[f]",
 					o.contextOf(id), o.folderOf(id))
-			case BY_KEYWORD:
-				str = o.filter + "[k]"
 			}
 		case CONTEXT:
 			str = "Contexts"
 		case FOLDER:
 			str = "Folders"
-		case KEYWORD:
-			str = "Keywords"
 		//case SYNC_LOG_VIEW:
 		//	str = "Sync Log"
 		default:
@@ -416,10 +411,6 @@ func (o *Organizer) drawStatusBar() {
 		}
 
 		id = row.id
-
-		if o.view == TASK {
-			keywords = o.keywordsOf(row.id)
-		}
 	} else {
 		title = "   No Results   "
 		id = -1
@@ -431,12 +422,12 @@ func (o *Organizer) drawStatusBar() {
 	// because video is reversted [42 sets text to green and 49 undoes it
 	// also [0;35;7m -> because of 7m it reverses background and foreground
 	// [0;7m is revert text to normal and reverse video
-	status := fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s \x1b[0;35;7m%s\x1b[0;7m %d %d/%d \x1b[1;42m%%s\x1b[0;7m sort: %s ",
-		str, title, keywords, id, o.fr+1, len(o.rows), o.sort)
+	status := fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s %d %d/%d \x1b[1;42m%%s\x1b[0;7m sort: %s ",
+		str, title, id, o.fr+1, len(o.rows), o.sort)
 
 	// klugy way of finding length of string without the escape characters
-	plain := fmt.Sprintf("%s %s %s %d %d/%d   sort: %s ",
-		str, title, keywords, id, o.fr+1, len(o.rows), o.sort)
+	plain := fmt.Sprintf("%s %s %d %d/%d   sort: %s ",
+		str, title, id, o.fr+1, len(o.rows), o.sort)
 	length := runewidth.StringWidth(plain)
 
 	if length+len(fmt.Sprintf("%s", o.mode)) <= o.Screen.divider {
@@ -447,16 +438,16 @@ func (o *Organizer) drawStatusBar() {
 		*/
 		fmt.Fprintf(&ab, status, fmt.Sprintf(fmt.Sprintf("%%-%ds", o.Screen.divider-length), o.mode))
 	} else {
-		status = fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s \x1b[0;35;7m%s\x1b[0;7m %d %d/%d\x1b[49m",
-			str, title, keywords, id, o.fr+1, len(o.rows))
-		plain = fmt.Sprintf("%s %s %s %d %d/%d",
-			str, title, keywords, id, o.fr+1, len(o.rows))
+		status = fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s %d %d/%d\x1b[49m",
+			str, title, id, o.fr+1, len(o.rows))
+		plain = fmt.Sprintf("%s %s %d %d/%d",
+			str, title, id, o.fr+1, len(o.rows))
 		length := runewidth.StringWidth(plain)
 		if length < o.Screen.divider {
 			fmt.Fprintf(&ab, "%s%-*s", status, o.Screen.divider-length, " ")
 		} else {
-			status = fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s %s %d %d/%d",
-				str, title, keywords, id, o.fr+1, len(o.rows))
+			status = fmt.Sprintf("\x1b[1m%s\x1b[0;7m %s %d %d/%d",
+				str, title, id, o.fr+1, len(o.rows))
 			status, _ = pane.ClipColumns(status, 0, o.Screen.divider)
 			ab.WriteString(status)
 		}

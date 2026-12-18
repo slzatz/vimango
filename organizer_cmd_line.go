@@ -26,7 +26,7 @@ type exArgs struct {
 }
 
 // parseEx splits an ex command line into the command and its argument. Two
-// commands have a space in their names ("set context", "add keyword"), so the
+// commands have a space in their names ("set context", "set folder"), so the
 // first two words are tried as a name before the first one alone; everything
 // after the name is the argument, spaces included (":find two words", ":open
 // my folder").
@@ -57,7 +57,7 @@ func (a *App) setOrganizerExCmds(organizer *Organizer) map[string]func(*Organize
 	// Note that the name in Register is the command that is recognized.
 	registry.Register("open", (*Organizer).open, pane.CommandInfo{
 		Aliases:     []string{"o"},
-		Description: "Display notes with specified context, folder or keyword (will match in that order)",
+		Description: "Display notes with specified context or folder (will match in that order)",
 		Usage:       "open <name>",
 		Category:    "Navigation",
 		Examples:    []string{":open work", ":o work"},
@@ -77,14 +77,6 @@ func (a *App) setOrganizerExCmds(organizer *Organizer) map[string]func(*Organize
 		Usage:       "openfolder <folder_name>",
 		Category:    "Navigation",
 		Examples:    []string{":openfolder projects", ":of archive"},
-	})
-
-	registry.Register("openkeyword", (*Organizer).openKeyword, pane.CommandInfo{
-		Aliases:     []string{"openkeyword", "openk", "ok"},
-		Description: "Display notes tagged with specified keyword",
-		Usage:       "openkeyword <keyword>",
-		Category:    "Navigation",
-		Examples:    []string{":openkeyword urgent", ":ok meeting"},
 	})
 
 	// Data Management commands
@@ -168,14 +160,6 @@ func (a *App) setOrganizerExCmds(organizer *Organizer) map[string]func(*Organize
 		Examples:    []string{":folders", "f"},
 	})
 
-	registry.Register("keywords", (*Organizer).containers, pane.CommandInfo{
-		Aliases:     []string{"k"},
-		Description: "show keywords",
-		Usage:       "keywords",
-		Category:    "Container Management",
-		Examples:    []string{":keywords", "k"},
-	})
-
 	registry.Register("set context", (*Organizer).setContext, pane.CommandInfo{
 		Aliases:     []string{"set c", "setc", "sc"},
 		Description: "Set context for entrie(s)",
@@ -190,14 +174,6 @@ func (a *App) setOrganizerExCmds(organizer *Organizer) map[string]func(*Organize
 		Usage:       "set folder <folder>",
 		Category:    "Entry Management",
 		Examples:    []string{":set folder todo", ":set f todo"},
-	})
-
-	registry.Register("add keyword", (*Organizer).addKeyword, pane.CommandInfo{
-		Aliases:     []string{"add k"},
-		Description: "Add keyword to entry",
-		Usage:       "add k <keyword>",
-		Category:    "Entry Management",
-		Examples:    []string{":add keyword urgent", ":add k urgent"},
 	})
 
 	registry.Register("recent", (*Organizer).recent, pane.CommandInfo{
@@ -292,14 +268,6 @@ func (a *App) setOrganizerExCmds(organizer *Organizer) map[string]func(*Organize
 		Usage:       "copy",
 		Category:    "Entry Management",
 		Examples:    []string{":copy"},
-	})
-
-	registry.Register("deletekeywords", (*Organizer).deleteKeywords, pane.CommandInfo{
-		Aliases:     []string{"delkw", "delk"},
-		Description: "Delete all keywords from current entry",
-		Usage:       "deletekeywords",
-		Category:    "Entry Management",
-		Examples:    []string{":deletekeywords", ":delkw"},
 	})
 
 	registry.Register("deletemarks", (*Organizer).deleteMarks, pane.CommandInfo{
@@ -450,10 +418,6 @@ func (o *Organizer) openContainerSelection() {
 	case FOLDER:
 		o.taskview = BY_FOLDER
 		_, ok = o.containerUUID(store.Folder, row.title)
-	case KEYWORD:
-		o.taskview = BY_KEYWORD
-		// this guard to see if synced may not be necessary for keyword
-		_, ok = o.containerUUID(store.Keyword, row.title)
 	}
 
 	if !ok {
@@ -499,12 +463,6 @@ func (o *Organizer) open(ex exArgs) {
 	}
 	if !ok {
 		o.ShowMessage(BL, "%s is not a valid context or folder!", input)
-		if _, ok = o.containerUUID(store.Keyword, input); ok {
-			o.taskview = BY_KEYWORD
-		}
-	}
-	if !ok {
-		o.ShowMessage(BL, "%s is not a valid context, folder or keyword!", input)
 		o.mode = NORMAL
 		return
 	}
@@ -548,28 +506,6 @@ func (o *Organizer) openFolder(ex exArgs) {
 		return
 	}
 	o.taskview = BY_FOLDER
-	o.filter = input
-	o.generateNoteList()
-	o.mode = NORMAL
-	o.command = ""
-}
-
-func (o *Organizer) openKeyword(ex exArgs) {
-	if ex.arg == "" {
-		o.ShowMessage(BL, "You did not provide a keyword!")
-		//o.mode = o.last_mode
-		o.mode = NORMAL
-		return
-	}
-	input := ex.arg
-	if _, ok := o.containerUUID(store.Keyword, input); !ok {
-		o.ShowMessage(BL, "%s is not a valid keyword!", input)
-		//o.mode = o.last_mode
-		o.mode = NORMAL
-		o.command = ""
-		return
-	}
-	o.taskview = BY_KEYWORD
 	o.filter = input
 	o.generateNoteList()
 	o.mode = NORMAL
@@ -811,12 +747,9 @@ func (o *Organizer) containers(ex exArgs) {
 	if cmd == "contexts" || cmd == "c" {
 		o.view = CONTEXT
 		containerType = "contexts"
-	} else if cmd == "folders" || cmd == "f" {
+	} else { // "folders", "f"
 		o.view = FOLDER
 		containerType = "folders"
-	} else { //if cmd == "keywords" || cmd == "k" {
-		o.view = KEYWORD
-		containerType = "keywords"
 	}
 	o.mode = NORMAL
 
@@ -844,46 +777,6 @@ func (o *Organizer) setFolder(ex exArgs) {
 	o.moveToFolder(cmp.Or(ex.arg, "none"))
 }
 
-func (o *Organizer) addKeyword(ex exArgs) {
-	o.mode = NORMAL
-	input := ex.arg
-	if input == "" {
-		o.ShowMessage(BL, "You did not provide a keyword!")
-		return
-	}
-	var ok bool
-	var keywordUUID string
-	if keywordUUID, ok = o.containerUUID(store.Keyword, input); !ok {
-		o.ShowMessage(BL, "%s is not a valid keyword!", input)
-		o.mode = NORMAL
-		return
-	}
-
-	if len(o.marked_entries) > 0 {
-		failed := 0
-		var lastErr error
-		for entry_id := range o.marked_entries {
-			if err := o.Store.AddKeyword(entry_id, keywordUUID); err != nil {
-				failed++
-				lastErr = err
-			}
-		}
-		if failed > 0 {
-			o.ShowMessage(BL, "Keyword %s not added to %d of %d marked entries: %v", input, failed, len(o.marked_entries), lastErr)
-			return
-		}
-		o.ShowMessage(BL, "Added keyword %s to marked entries", input)
-		return
-	}
-
-	// get here if no marked entries
-	if err := o.Store.AddKeyword(o.rows[o.fr].id, keywordUUID); err != nil {
-		o.ShowMessage(BL, "Keyword %s not added: %v", input, err)
-		return
-	}
-	o.ShowMessage(BL, "Added keyword %s to current entry", input)
-}
-
 func (o *Organizer) recent(ex exArgs) {
 	o.ShowMessage(BL, "Will retrieve recent items")
 	o.clearMarkedEntries()
@@ -895,17 +788,6 @@ func (o *Organizer) recent(ex exArgs) {
 		o.ShowMessage(BL, "No results were returned")
 	}
 	o.displayNote()
-}
-
-func (o *Organizer) deleteKeywords(ex exArgs) {
-	id := o.getId()
-	o.mode = NORMAL
-	n, err := o.Store.RemoveKeywords(id)
-	if err != nil {
-		o.ShowMessage(BL, "Keywords not deleted from entry %d: %v", id, err)
-		return
-	}
-	o.ShowMessage(BL, "%d keyword(s) deleted from entry %d", n, id)
 }
 
 func (o *Organizer) showAll(ex exArgs) {

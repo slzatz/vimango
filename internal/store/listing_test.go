@@ -176,7 +176,7 @@ func TestContainersInUse(t *testing.T) {
 	if used, err := s.ContainersInUse(Context); err != nil || show(used) != "none:1 work:3" {
 		t.Errorf("contexts in use = %q, %v", show(used), err)
 	}
-	if _, err := s.ContainersInUse(Keyword); err == nil {
+	if _, err := s.ContainersInUse("keyword"); err == nil {
 		t.Error("ContainersInUse counted notes by keyword")
 	}
 }

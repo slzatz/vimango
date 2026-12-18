@@ -122,7 +122,7 @@ CREATE TABLE folder (
 
 ### Table: keyword
 
-Keywords/tags that can be associated with tasks.
+Keywords/tags that can be associated with tasks. **Not in use since 2026-12-18**: this table and `task_keyword` are no longer synced and vimango has no command that changes them; the rows a database holds are from before, and the search index still reads them (see CLAUDE.md, "Keywords: what is left of them").
 
 ```sql
 CREATE TABLE keyword (

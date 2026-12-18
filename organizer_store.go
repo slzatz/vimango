@@ -45,10 +45,10 @@ func rowsFromEntries(entries []store.Entry) []Row {
 }
 
 // entries returns the notes the current filter asks for -- a context's, a
-// folder's, a keyword's, or the recent ones -- and says so if the query fails.
+// folder's, or the recent ones -- and says so if the query fails.
 func (o *Organizer) entries() []Row {
 	by, known := map[int]store.By{
-		BY_CONTEXT: store.ByContext, BY_FOLDER: store.ByFolder, BY_KEYWORD: store.ByKeyword, BY_RECENT: store.Recent,
+		BY_CONTEXT: store.ByContext, BY_FOLDER: store.ByFolder, BY_RECENT: store.Recent,
 	}[o.taskview]
 	if !known {
 		o.ShowMessage(BL, "You asked for an unsupported db query")
@@ -69,7 +69,7 @@ func (o *Organizer) search(terms string) ([]Row, error) {
 	return rowsFromEntries(entries), err
 }
 
-// containerRows lists the contexts, folders or keywords the view is of.
+// containerRows lists the contexts or folders the view is of.
 func (o *Organizer) containerRows() []Row {
 	containers, err := o.Store.Containers(o.view.kind())
 	if err != nil {
@@ -83,7 +83,7 @@ func (o *Organizer) containerRows() []Row {
 	return rows
 }
 
-// containerTitles is the titles of every context, folder or keyword, sorted.
+// containerTitles is the titles of every context or folder, sorted.
 func (o *Organizer) containerTitles(kind store.Kind) []string {
 	titles, err := o.Store.ContainerTitles(kind)
 	if err != nil {
@@ -94,7 +94,7 @@ func (o *Organizer) containerTitles(kind store.Kind) []string {
 	return titles
 }
 
-// containerUUID is the uuid of the context, folder or keyword with a title,
+// containerUUID is the uuid of the context or folder with a title,
 // and whether there is one.
 func (o *Organizer) containerUUID(kind store.Kind, title string) (string, bool) {
 	uuid, err := o.Store.ContainerUUID(kind, title)
@@ -133,8 +133,8 @@ func (o *Organizer) markedNoteText(id int) string {
 	return text
 }
 
-// contextOf, folderOf and keywordsOf are what the status bar and the info
-// pane show for a note: drawn on every key, so an error is just a blank.
+// contextOf and folderOf are what the status bar and the info pane show for a
+// note: drawn on every key, so an error is just a blank.
 func (o *Organizer) contextOf(id int) string {
 	title, _ := o.Store.ContextOf(id)
 	return title
@@ -145,10 +145,13 @@ func (o *Organizer) folderOf(id int) string {
 	return title
 }
 
+// keywordsOf is the keywords a note was given when keywords were in use, for
+// the info pane alone: nothing attaches or lists them any more (2026-12-18),
+// and search still finds the note by them.
 func (o *Organizer) keywordsOf(id int) string {
 	keywords, err := o.Store.KeywordsOf(id)
 	if err != nil {
-		o.ShowMessage(BL, "Error in getTaskKeywords for entry id %d: %v", id, err)
+		o.ShowMessage(BL, "Error reading the keywords of entry %d: %v", id, err)
 		return ""
 	}
 	return strings.Join(keywords, ",")

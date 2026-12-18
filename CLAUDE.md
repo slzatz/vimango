@@ -193,7 +193,7 @@ Steps so far:
 
 Full-text search is the FTS5 table `task_fts` inside `vimango.db`: one row per note, `rowid = task.id`, columns `title`, `note`, `tag` (the note's keywords, comma-joined), searched with `bm25(task_fts, 2.0, 1.0, 5.0)`. **Triggers keep it current** — on `task` (insert, delete, update of `title`/`note`/`tid`), on `task_keyword`, and on `keyword` (rename, delete). Definitions and the migration that builds the index: `internal/localdb/searchindex.go`.
 
-- **No code writes the index.** The store's `SetNote` and `SetTitle`, the keyword commands and the sync engine just change rows; the index changes in the same transaction. Do not add index writes — fix the trigger. This holds for hybrid's GRDB writes and the `sqlite3` shell too, since triggers run in whichever process writes.
+- **No code writes the index.** The store's `SetNote` and `SetTitle` and the sync engine just change rows; the index changes in the same transaction. Do not add index writes — fix the trigger. This holds for hybrid's GRDB writes and the `sqlite3` shell too, since triggers run in whichever process writes.
 - A note is searchable as soon as it exists. Its `tag` is the keywords this machine's `task_keyword` holds for it, which since 2026-12-18 no sync changes (see "Sync"): rows from when keywords were in use, by which those notes can still be found.
 - **The index is derived data.** `Migrate` compares the table and trigger definitions in `sqlite_master` with those in the code and rebuilds everything from the notes when they differ — so changing a trigger's SQL in `searchObjects` re-indexes every machine at its next start (about half a second for 5,900 notes), and a damaged index is repaired the same way. `INSERT INTO task_fts(task_fts) VALUES ('integrity-check')` verifies one.
 - Anything that drops and recreates `task` loses the triggers on it; `Migrate` puts them back.
@@ -409,11 +409,11 @@ Spell checking is vim's, from libvim. libvim finds the misspellings; vimango onl
 
 ### Ex commands
 
-34 commands in 9 categories, registered in `organizer_cmd_line.go`:
-- **Navigation**: open, opencontext, openfolder, openkeyword
-- **Entry Management**: new, write, refresh, set context, set folder, add keyword, e (the current note, or `:e <id>`), copy, deletekeywords, deletemarks
+30 commands in 9 categories, registered in `organizer_cmd_line.go`:
+- **Navigation**: open, opencontext, openfolder
+- **Entry Management**: new, write, refresh, set context, set folder, e (the current note, or `:e <id>`), copy, deletemarks
 - **Search & Filter**: find, recent
-- **Container Management**: contexts, newc, newf, folders, keywords
+- **Container Management**: contexts, newc, newf, folders
 - **View Management**: sort, showall
 - **Images**: convertgdrive, toggleimages (`:ti`), showimageinfo, refreshimageinfo, imagescale `[+|-|N]`, cachewidth, clearcache (`:clc`), imagereset (`:ir`)
 - **Data Management**: sync
@@ -421,6 +421,8 @@ Spell checking is vim's, from libvim. libvim finds the misspellings; vimango onl
 - **Help**: help
 
 **A command is a `func(*Organizer, exArgs)`**, and `exArgs` is `{name, bang, arg}` from `parseEx`: `:set context my ctx` is `{"set context", false, "my ctx"}`, `:rii!` is `{"rii", true, ""}`. Commands never slice `o.command_line` themselves. A command that does not set a mode of its own leaves the command line. Tests: `organizer_ex_test.go`.
+
+**Keywords have no commands** (since 2026-12-18): none to list, open, attach or remove them, and `:open` takes a context or a folder. The store has no keyword kind of container either. What is still read is `store.KeywordsOf`, for the `keywords` line of the info pane (Ctrl-I) and of `--note-info`: search finds a note by the keywords it was given (see "Search index"), and that line is how it can be seen why. See Open items before adding anything back. Test: `TestKeywordsHaveNoCommands`, `TestKeywordsOf` (`internal/store/store_test.go`).
 
 ### Normal mode
 
@@ -484,7 +486,7 @@ Listed 2026-11-10, the libvim item rewritten 2026-11-11, the structure item 2026
 - **Structure: the editor is a package; what follows it.** The move was done 2026-11-14 (HISTORY): the editor is `internal/editor` and imports nothing of the application. In the order I would do the rest:
   - **The TUI's weight** is Steve's call, not a refactor: about 2,000 of the organizer's lines show images in a terminal that is used for emergencies.
   - The editor's files keep their `editor_` prefix inside `internal/editor` (`editor_rows.go`), so that the move was a move and this file's names stayed true. Dropping it is a rename for a quiet day.
-- **Keywords: what is left of them.** Steve said on 2026-12-18 that he has stopped using keywords (full-text search and an agent that searches do the job), and that a fault in the code for them is a reason to talk about removing them, not to mend it. Done that day, on his word: sync no longer touches them (see "Sync"). **Not done, and his to decide: the data.** The `keyword` and `task_keyword` tables are still in every client database and on the server, and the search index's `tag` column (`internal/localdb/searchindex.go`, with five triggers) is still made from them: on this machine 139 keywords and 840 links, none changed since 2022-02, by which 778 of about 6,000 notes can be found by a word that is not in their text. Taking that away is a migration on each machine (the index is rebuilt when its definition changes) and two `DROP TABLE`s on the server by hand; before it, the keywords could be written into the notes that have them, at the cost of 778 notes changed and synced. vimango_hybrid counts changed `keyword` rows in its "unsynced" number (`Repository.swift`), which is now always nothing and could go.
+- **Keywords: what is left of them.** Steve said on 2026-12-18 that he has stopped using keywords (full-text search and an agent that searches do the job), and that a fault in the code for them is a reason to talk about removing them, not to mend it. Done that day, on his word: sync no longer touches them (see "Sync"), and the organizer has no commands for them (see "Ex commands" under "The organizer"), so nothing in vimango changes a keyword or a link any more except the two deletes sync makes when a note's row goes. **Not done, and his to decide: the data.** The `keyword` and `task_keyword` tables are still in every client database and on the server, and the search index's `tag` column (`internal/localdb/searchindex.go`, with five triggers) is still made from them: on this machine 139 keywords and 840 links, none changed since 2022-02, by which 778 of about 6,000 notes can be found by a word that is not in their text. Taking that away is a migration on each machine (the index is rebuilt when its definition changes) and two `DROP TABLE`s on the server by hand; before it, the keywords could be written into the notes that have them, at the cost of 778 notes changed and synced. vimango_hybrid counts changed `keyword` rows in its "unsynced" number (`Repository.swift`), which is now always nothing and could go.
 - **Image cache.** It holds two formats: entries `--render-html` wrote are JPEG data URIs without pixel dimensions, which the TUI cannot use — it downloads the image again and overwrites the entry as PNG. Letting the TUI decode those would end the re-download. Separately, each process keeps its own copy of the index and writes the whole of it, so the last writer wins: a long-running TUI drops the entries a `--render-html` added in the meantime (the image file stays, unindexed, and is downloaded again).
 - **libvim (the fork): what is left**, as of 2026-11-11. Done that day, each with a HISTORY entry: multi-key mappings, listings, the typed search, Ctrl-R and `"=`, and the waiting readers that froze the editor. [docs/VIM_COMMANDS.md](docs/VIM_COMMANDS.md) is the list to test against — what works, what is blocked on purpose, what is still wrong — and should be kept in step with this item. Still open, roughly in the order worth doing:
   - **A script cannot ask the user.** `input()`, `inputsecret()`, `inputdialog()`, `inputlist()` return `''` or 0 at once (a floor: they used to hang). Real support is the way `:s///c` asks, since 2026-11-21 ("A question in the middle of a command"): a callback in libvim where `input()` reads, `Host.WaitKey` in vimango, and a line to type the answer on.

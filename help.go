@@ -186,8 +186,7 @@ USAGE:
 DESCRIPTION:
     vimango is a terminal-based note-taking application that combines vim editing
     capabilities with SQLite database storage. It supports full-text search, markdown
-    formatting, and an organizer interface for managing notes, contexts, folders, and
-    keywords.
+    formatting, and an organizer interface for managing notes, contexts and folders.
 
 OPTIONS:
     --help, -h
@@ -447,7 +446,7 @@ FEATURES:
     - SQLite database for note storage with FTS5 full-text search
     - Organizer mode for browsing and managing notes
     - Markdown rendering
-    - Context, folder, and keyword organization
+    - Context and folder organization
     - Spell checking (vim's own, via libvim)
 
 For more information, see the readme file in the project directory.

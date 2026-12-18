@@ -238,7 +238,7 @@ func TestCopy(t *testing.T) {
 
 func TestContainers(t *testing.T) {
 	s := newStore(t)
-	for _, kind := range []Kind{Context, Folder, Keyword} {
+	for _, kind := range []Kind{Context, Folder} {
 		for _, title := range []string{"zebra", "Apple", "mango"} {
 			if _, err := s.AddContainer(kind, title, title == "mango"); err != nil {
 				t.Fatalf("AddContainer(%s, %s): %v", kind, title, err)
@@ -252,10 +252,7 @@ func TestContainers(t *testing.T) {
 		for _, c := range cc {
 			got = append(got, c.Title)
 		}
-		want := "Apple mango zebra" // by title, whatever the case
-		if kind != Keyword {
-			want = "Apple mango none zebra"
-		}
+		want := "Apple mango none zebra" // by title, whatever the case
 		if strings.Join(got, " ") != want {
 			t.Errorf("Containers(%s) = %v, want %s", kind, got, want)
 		}
@@ -341,47 +338,42 @@ func TestContainerCountsAndRename(t *testing.T) {
 	}
 }
 
-// Keywords hang off the server's ids, so neither a note nor a keyword that
-// has not synced can be joined to the other.
-func TestKeywords(t *testing.T) {
+// What a note's keywords are is still read, for --note-info and the
+// organizer's info pane: search finds a note by them (the index's tag column).
+// Nothing in vimango attaches, removes or lists one any more, so the rows here
+// are written as a database from when keywords were in use holds them; and a
+// keyword is no kind of container the store can be asked about.
+func TestKeywordsOf(t *testing.T) {
 	s := newStore(t)
 	note := add(t, s, "tagged", "")
-	kwID, _ := s.AddContainer(Keyword, "urgent", false)
-	urgent, _ := s.ContainerUUID(Keyword, "urgent")
-
-	if err := s.AddKeyword(note, urgent); err == nil || !strings.Contains(err.Error(), "has not been synced") {
-		t.Errorf("AddKeyword to a note that has not synced: %v", err)
+	if kk, err := s.KeywordsOf(note); err != nil || len(kk) != 0 {
+		t.Errorf("KeywordsOf a note that has not synced = %v, %v", kk, err)
 	}
 	synced(t, s, Task, note, 5)
-	if err := s.AddKeyword(note, urgent); err == nil || !strings.Contains(err.Error(), "keyword has not been synced") {
-		t.Errorf("AddKeyword of a keyword that has not synced: %v", err)
+	for _, q := range []string{
+		"INSERT INTO keyword (title, uuid, tid) VALUES ('urgent', 'kw-urgent', 3), ('wetland', 'kw-wetland', 4);",
+		"INSERT INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES (5, 3, 'kw-urgent'), (5, 4, 'kw-wetland');",
+	} {
+		if _, err := s.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
-	synced(t, s, Keyword, kwID, 3)
-
-	if err := s.AddKeyword(note, urgent); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddKeyword(note, urgent); err != nil { // a second time changes nothing
-		t.Fatal(err)
-	}
-	if kk, err := s.KeywordsOf(note); err != nil || strings.Join(kk, ",") != "urgent" {
+	kk, err := s.KeywordsOf(note)
+	slices.Sort(kk)
+	if err != nil || strings.Join(kk, ",") != "urgent,wetland" {
 		t.Errorf("KeywordsOf = %v, %v", kk, err)
 	}
-	if c, _ := s.Container(Keyword, kwID); c.Count != 1 {
-		t.Errorf("the keyword's count is %d", c.Count)
-	}
-	if got, _ := s.Entries(ByKeyword, "urgent", byModified); titles(got) != "tagged" {
-		t.Errorf("Entries(ByKeyword, urgent) = %q", titles(got))
-	}
 
-	if n, err := s.RemoveKeywords(note); err != nil || n != 1 {
-		t.Errorf("RemoveKeywords = %d, %v", n, err)
-	}
-	if kk, _ := s.KeywordsOf(note); len(kk) != 0 {
-		t.Errorf("after RemoveKeywords: %v", kk)
-	}
-	if n, err := s.RemoveKeywords(note); err != nil || n != 0 {
-		t.Errorf("RemoveKeywords of a note with none = %d, %v", n, err)
+	for what, err := range map[string]error{
+		"Containers":      second(s.Containers("keyword")),
+		"ContainerTitles": second(s.ContainerTitles("keyword")),
+		"ContainerUUID":   second(s.ContainerUUID("keyword", "urgent")),
+		"Container":       second(s.Container("keyword", 1)),
+		"AddContainer":    second(s.AddContainer("keyword", "new", false)),
+	} {
+		if err == nil {
+			t.Errorf("%s took a keyword for a kind of container", what)
+		}
 	}
 }
 

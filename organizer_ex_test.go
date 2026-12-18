@@ -79,7 +79,7 @@ func TestParseEx(t *testing.T) {
 		{"set context work", exArgs{name: "set context", arg: "work"}, true},
 		{"set context", exArgs{name: "set context"}, true},
 		{"set c my context", exArgs{name: "set c", arg: "my context"}, true},
-		{"add k urgent", exArgs{name: "add k", arg: "urgent"}, true},
+		{"set f my folder", exArgs{name: "set f", arg: "my folder"}, true},
 		{"help set context", exArgs{name: "help", arg: "set context"}, true},
 		{"  imagescale   30 ", exArgs{name: "imagescale", arg: "30"}, true},
 		{"nosuch thing", exArgs{name: "nosuch thing"}, false},
@@ -259,17 +259,41 @@ func TestCommandsThatChangeTheList(t *testing.T) {
 // that is not counted as an edit.
 func TestAnEmptyListHasOneBlankRow(t *testing.T) {
 	o, _ := newDBOrganizer(t, "alpha")
-	for _, cmd := range []string{"keywords", "find zzzznothinghasthis"} {
+	if _, err := o.Store.AddContainer("folder", "empty", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"openfolder empty", "find zzzznothinghasthis"} {
 		out := o.ex(t, cmd)
 		if len(o.rows) != 1 || o.rows[0].id != -1 || o.rows[0].title != "" || o.rows[0].dirty {
 			t.Errorf(":%s with nothing to list left rows %+v", cmd, o.rows)
 		}
 		o.listed(t)
-		if cmd == "keywords" && !strings.Contains(out, "No results were returned") {
+		if cmd == "openfolder empty" && !strings.Contains(out, "No results were returned") {
 			t.Errorf(":%s did not say the list is empty: %q", cmd, out)
 		}
 		// the key that needs a current row
 		captureStdout(t, func() { o.organizerProcessKey('j') })
+	}
+}
+
+// Keywords have no commands (since 2026-12-18): Steve stopped using them, and
+// sync no longer carries them. A name that was one of theirs is no command,
+// and :open takes a context or a folder and not the title of a keyword.
+func TestKeywordsHaveNoCommands(t *testing.T) {
+	o, _ := newDBOrganizer(t, "alpha")
+	for _, line := range []string{"keywords", "k", "openkeyword urgent", "openk urgent", "ok urgent", "add keyword urgent", "add k urgent", "deletekeywords", "delkw", "delk"} {
+		if ex, _, found := o.parseEx(line); found {
+			t.Errorf(":%s is still a command (%q)", line, ex.name)
+		}
+	}
+	if _, err := o.Store.DB().Exec("INSERT INTO keyword (title, uuid, tid) VALUES ('urgent', 'kw-urgent', 3);"); err != nil {
+		t.Fatal(err)
+	}
+	if out := o.ex(t, "open urgent"); !strings.Contains(out, "not a valid context or folder") || o.view != TASK {
+		t.Errorf(":open with a keyword's title: view %v, said %q", o.view, out)
+	}
+	if got := strings.Join(o.listed(t), " "); got != "alpha" {
+		t.Errorf("after :open with a keyword's title the list is %q", got)
 	}
 }
 

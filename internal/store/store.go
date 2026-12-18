@@ -1,5 +1,5 @@
 // Package store is vimango.db as the application uses it: the notes, and the
-// contexts, folders and keywords that organize them.
+// contexts and folders that organize them.
 //
 // It knows nothing of the screen. Every method returns what the database
 // said, as data or as an error, and it is the caller that decides what the
@@ -10,8 +10,8 @@
 //
 // Three things it leaves to others. How the file is stored (write-ahead
 // logging, the search index and its triggers) is internal/localdb's. Nothing
-// here writes the search index: a change to a note's title, text or keywords
-// is one statement on the row, and the index follows in the same transaction.
+// here writes the search index: a change to a note's title or text is one
+// statement on the row, and the index follows in the same transaction.
 // And sync is internal/sync's, which takes the database handle (DB) and never
 // goes through this package.
 package store
@@ -55,22 +55,22 @@ func (s *Store) Validate() error {
 	return nil
 }
 
-// Kind is one of the four kinds of row: a note, or a container of notes. Its
-// value is the table's name.
+// Kind is one of the three kinds of row: a note, or a container of notes. Its
+// value is the table's name. (Keywords were a fourth until 2026-12-18; their
+// tables are still there, and KeywordsOf reads them.)
 type Kind string
 
 const (
 	Task    Kind = "task"
 	Context Kind = "context"
 	Folder  Kind = "folder"
-	Keyword Kind = "keyword"
 )
 
-// check keeps a Kind that is not one of the four out of the SQL it would be
+// check keeps a Kind that is not one of the three out of the SQL it would be
 // formatted into.
 func (k Kind) check(containerOnly bool) error {
 	switch k {
-	case Context, Folder, Keyword:
+	case Context, Folder:
 		return nil
 	case Task:
 		if !containerOnly {
@@ -172,8 +172,8 @@ func (s *Store) Add(title string, star bool, contextUUID, folderUUID string) (id
 // Deliberately not copied: tid (NULL is what makes the next sync insert a
 // server row and assign one), folder_tid/context_tid (left at their column
 // defaults, as Add does -- sync re-derives them from the uuids),
-// archived/deleted, and keywords (task_keyword keys off tid, which the new row
-// does not have yet). modified takes its CURRENT_TIMESTAMP default, which is
+// archived/deleted, and the keywords of old notes (task_keyword keys off tid,
+// which the new row does not have yet). modified takes its CURRENT_TIMESTAMP default, which is
 // what makes the copy a sync candidate.
 func (s *Store) Copy(id int) (newID int, err error) {
 	err = s.db.QueryRow(
@@ -270,8 +270,12 @@ func (s *Store) tid(id int) (int, error) {
 	return int(tid.Int64), err
 }
 
-// KeywordsOf is the titles of a note's keywords. A note that has not synced
-// has none: task_keyword is keyed by the server's ids.
+// KeywordsOf is the titles of the keywords a note was given when keywords were
+// in use. It is all the store has of them since 2026-12-18: nothing attaches,
+// removes, lists or syncs one, and the rows are read here because search still
+// finds a note by them (the index's tag column), and a note found by a word
+// that is not in it should be able to say why. A note that has not synced has
+// none: task_keyword is keyed by the server's ids.
 func (s *Store) KeywordsOf(id int) ([]string, error) {
 	tid, err := s.tid(id)
 	if err != nil {
@@ -295,57 +299,6 @@ func (s *Store) KeywordsOf(id int) ([]string, error) {
 	return titles, rows.Err()
 }
 
-// AddKeyword attaches a keyword (by uuid) to a note. task_keyword is keyed by
-// server tids, so both the note and the keyword must have synced first: a
-// NULL tid would be stored as 0 and the association silently lost on the next
-// sync (SYNC_ISSUES.md #5).
-func (s *Store) AddKeyword(id int, keywordUUID string) error {
-	tid, err := s.tid(id)
-	if err != nil {
-		return err
-	}
-	if tid < 1 {
-		return fmt.Errorf("entry %d has not been synced yet - sync before adding keywords", id)
-	}
-
-	var keywordTID sql.NullInt64
-	err = s.db.QueryRow("SELECT tid FROM keyword WHERE uuid=?;", keywordUUID).Scan(&keywordTID)
-	if err != nil {
-		return fmt.Errorf("looking up keyword tid: %v", err)
-	}
-	if !keywordTID.Valid || keywordTID.Int64 < 1 {
-		return fmt.Errorf("keyword has not been synced yet - sync before using it")
-	}
-
-	_, err = s.db.Exec("INSERT OR IGNORE INTO task_keyword (task_tid, keyword_tid, keyword_uuid) VALUES (?, ?, ?);",
-		tid, keywordTID.Int64, keywordUUID)
-	if err != nil {
-		return fmt.Errorf("INSERT OR IGNORE INTO task_keyword: %v", err)
-	}
-	if _, err = s.db.Exec("UPDATE task SET modified = datetime('now') WHERE id=?;", id); err != nil {
-		return fmt.Errorf("updating task modified: %v", err)
-	}
-	return nil
-}
-
-// RemoveKeywords detaches every keyword from a note and returns how many
-// there were.
-func (s *Store) RemoveKeywords(id int) (int, error) {
-	tid, err := s.tid(id)
-	if err != nil {
-		return 0, err
-	}
-	res, err := s.db.Exec("DELETE FROM task_keyword WHERE task_tid=?;", tid)
-	if err != nil {
-		return 0, fmt.Errorf("deleting from task_keyword: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if _, err = s.db.Exec("UPDATE task SET modified=datetime('now') WHERE id=?;", id); err != nil {
-		return 0, fmt.Errorf("updating the note's modified time: %w", err)
-	}
-	return int(n), nil
-}
-
 // ---- Lists of notes
 
 // Entry is a note as a list holds it.
@@ -367,7 +320,6 @@ type By int
 const (
 	ByContext By = iota // the notes in a context, by its title
 	ByFolder            // ...in a folder
-	ByKeyword           // ...with a keyword
 	Recent              // every note; the name is not used
 )
 
@@ -386,8 +338,8 @@ func (l Listing) check() error {
 	return nil
 }
 
-// Entries lists notes: those in the named context or folder or with the named
-// keyword, or (Recent) all of them.
+// Entries lists notes: those in the named context or folder, or (Recent) all
+// of them.
 func (s *Store) Entries(by By, name string, l Listing) ([]Entry, error) {
 	if err := l.check(); err != nil {
 		return nil, err
@@ -399,11 +351,6 @@ func (s *Store) Entries(by By, name string, l Listing) ([]Entry, error) {
 		stmt += "JOIN context ON context.uuid=task.context_uuid WHERE context.title=?"
 	case ByFolder:
 		stmt += "JOIN folder ON folder.uuid = task.folder_uuid WHERE folder.title=?"
-	case ByKeyword:
-		stmt += "JOIN task_keyword ON task.tid=task_keyword.task_tid " +
-			"JOIN keyword ON keyword.uuid=task_keyword.keyword_uuid " +
-			"WHERE task.tid = task_keyword.task_tid AND " +
-			"task_keyword.keyword_uuid = keyword.uuid AND keyword.title=?"
 	case Recent:
 		stmt += "WHERE 1=?"
 		arg = 1
@@ -503,9 +450,9 @@ func (s *Store) MarkedNote(id int, query, mark, unmark string) (string, error) {
 	return note.String, err
 }
 
-// ---- Containers: contexts, folders and keywords
+// ---- Containers: contexts and folders
 
-// Container is a context, a folder or a keyword.
+// Container is a context or a folder.
 type Container struct {
 	ID       int
 	TID      int // 0 until it has synced
@@ -572,8 +519,6 @@ func (s *Store) Container(kind Kind, id int) (Container, error) {
 		count = "SELECT COUNT(*) FROM task JOIN context ON context.uuid = task.context_uuid WHERE context.id=?;"
 	case Folder:
 		count = "SELECT COUNT(*) FROM task JOIN folder ON folder.uuid = task.folder_uuid WHERE folder.id=?;"
-	case Keyword:
-		count = "SELECT COUNT(*) FROM task_keyword WHERE keyword_uuid=(SELECT uuid FROM keyword WHERE id=?);"
 	default:
 		return Container{}, kind.check(true)
 	}

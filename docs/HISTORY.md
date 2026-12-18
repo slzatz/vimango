@@ -2310,3 +2310,24 @@ repositories:
   Tests: `TestKeywordsAreNotSynced` (in place of
   `TestKeywordDeletePropagates` and
   `TestSameKeywordCreatedOnTwoClientsMerges`).
+- **The organizer has no keyword commands.** The second half of the same
+  decision. Gone: `:keywords` (`:k`), `:openkeyword` (`:openk`, `:ok`),
+  `:add keyword` (`:add k`) and `:deletekeywords` (`:delkw`, `:delk`), 34
+  commands become 30; the keyword leg of `:open`, which now takes a context
+  or a folder; the `KEYWORD` view and the `BY_KEYWORD` list; and the note's
+  keywords in the status bar, which was a query of `task_keyword` at every
+  key typed in the organizer. From `internal/store`: `AddKeyword`,
+  `RemoveKeywords`, `ByKeyword`, and `Keyword` as a kind of container, so
+  `Containers`, `ContainerUUID` and `AddContainer` refuse it as they refuse
+  any name that is not a context or a folder. Kept on purpose:
+  `store.KeywordsOf` and the `keywords` line of the info pane (Ctrl-I) and
+  of `--note-info`, because the search index still has the keywords in its
+  `tag` column, and a note found by a word that is not in its text should be
+  able to say why. With this nothing in vimango writes `keyword` or
+  `task_keyword` except sync's two deletes when a note's row goes; what is
+  left is the data, which is Steve's to decide (CLAUDE.md, Open items).
+  One of the review's findings went with the code: `:add keyword` and
+  `:deletekeywords` typed in a container view acted on the note that had the
+  container's id. Tests: `TestKeywordsHaveNoCommands`
+  (`organizer_ex_test.go`), `TestKeywordsOf` in place of `TestKeywords`
+  (`internal/store/store_test.go`).
