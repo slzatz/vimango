@@ -360,6 +360,10 @@ func (o *Organizer) newFolder(ex exArgs)  { o.pickContainer(FOLDER) }
 // pickContainer lists every context or folder, numbered, and waits in
 // CONTAINER mode for the number of the one to move the current entry into.
 func (o *Organizer) pickContainer(view View) {
+	if !o.onNote("be put in a " + view.String()) {
+		o.mode = NORMAL
+		return
+	}
 	o.altView = view
 	o.command = ""
 	o.command_line = ""
@@ -585,11 +589,9 @@ func (o *Organizer) editNote(ex exArgs) {
 
 // openInEditor opens note id in the editor; -1 is the current row's note.
 func (o *Organizer) openInEditor(id int) {
-	if o.view != TASK {
+	if !o.onNote("be edited") {
 		o.command = ""
-		//o.mode = o.last_mode
 		o.mode = NORMAL
-		o.ShowMessage(BL, "Only entries have notes to edit!")
 		return
 	}
 
@@ -752,6 +754,10 @@ func (o *Organizer) containers(ex exArgs) {
 		containerType = "folders"
 	}
 	o.mode = NORMAL
+	// a mark is on a note of the list it was made in, as for every other
+	// change of list; here a row with a marked note's number would be drawn
+	// marked
+	o.clearMarkedEntries()
 
 	o.command_line = ""
 
@@ -812,8 +818,12 @@ func (o *Organizer) deleteMarks(ex exArgs) {
 }
 
 func (o *Organizer) copyEntry(ex exArgs) {
-	// Validate we're in task view with entries
-	if o.view != TASK || len(o.rows) == 0 {
+	if !o.onNote("be copied") {
+		o.mode = NORMAL
+		o.command_line = ""
+		return
+	}
+	if len(o.rows) == 0 {
 		o.ShowMessage(BL, "No entry to copy")
 		o.mode = NORMAL
 		o.command_line = ""
@@ -904,6 +914,9 @@ func (o *Organizer) refreshImageInfo(ex exArgs) {
 	o.command_line = ""
 
 	// Get the current entry's note
+	if !o.onNote("have images") {
+		return
+	}
 	if len(o.rows) == 0 {
 		o.ShowMessage(BL, "No entry selected")
 		return
@@ -1131,7 +1144,10 @@ func (o *Organizer) imageReset(ex exArgs) {
 
 // convertGoogleDriveURLs converts Google Drive URLs to gdrive:ID format in the current note
 func (o *Organizer) convertGoogleDriveURLs(ex exArgs) {
-	if o.view != TASK || len(o.rows) == 0 {
+	if !o.onNote("have images") {
+		return
+	}
+	if len(o.rows) == 0 {
 		o.ShowMessage(BL, "No entry selected")
 		return
 	}

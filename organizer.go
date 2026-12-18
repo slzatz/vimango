@@ -105,6 +105,20 @@ func (o *Organizer) getId() int {
 	return o.rows[o.fr].id
 }
 
+// onNote reports whether the current row is a note, and says why not when it
+// is a context or a folder. Everything that takes the current row for a note
+// asks this first, with what it was going to do ("be archived"): in a list of
+// containers the row's id is the container's, and notes and containers each
+// count from 1, so until 2026-12-18 Ctrl-X on the first context archived
+// note 1 and ":set folder" moved it.
+func (o *Organizer) onNote(what string) bool {
+	if o.view == TASK {
+		return true
+	}
+	o.ShowMessage(BL, "A %s cannot %s", o.view, what)
+	return false
+}
+
 func (o *Organizer) readRowsIntoBuffer() {
 	// Create a new clean slice for titles
 	numRows := len(o.rows)
@@ -149,7 +163,9 @@ func (o *Organizer) ShowMessage(loc Location, format string, a ...interface{}) {
 func (o *Organizer) moveToContext(input string) {
 	var contextUUID string
 	var ok bool
-	//o.mode = NORMAL
+	if !o.onNote("be put in a context") {
+		return
+	}
 	if contextUUID, ok = o.containerUUID(store.Context, input); !ok {
 		o.ShowMessage(BL, "%s is not a valid context!", input)
 		return
@@ -178,7 +194,9 @@ func (o *Organizer) moveToContext(input string) {
 func (o *Organizer) moveToFolder(input string) {
 	var folderUUID string
 	var ok bool
-	//o.mode = NORMAL
+	if !o.onNote("be put in a folder") {
+		return
+	}
 	if folderUUID, ok = o.containerUUID(store.Folder, input); !ok {
 		o.ShowMessage(BL, "%s is not a valid folder!", input)
 		return

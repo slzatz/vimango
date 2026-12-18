@@ -103,8 +103,7 @@ func (a *App) setOrganizerNormalCmds(organizer *Organizer) map[string]func(*Orga
 }
 
 func (o *Organizer) mark() {
-	if o.view != TASK {
-		o.ShowMessage(BL, "You can only mark tasks")
+	if !o.onNote("be marked") {
 		return
 	}
 
@@ -141,6 +140,9 @@ func (o *Organizer) star() {
 }
 
 func (o *Organizer) archive() {
+	if !o.onNote("be archived") {
+		return
+	}
 	id := o.rows[o.fr].id
 	state := o.rows[o.fr].archived
 	err := o.Store.SetArchived(id, !state)

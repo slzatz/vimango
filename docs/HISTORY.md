@@ -2331,3 +2331,27 @@ repositories:
   container's id. Tests: `TestKeywordsHaveNoCommands`
   (`organizer_ex_test.go`), `TestKeywordsOf` in place of `TestKeywords`
   (`internal/store/store_test.go`).
+- **In the list of contexts or folders, what is meant for a note touches no
+  note.** From the review. The organizer's rows are notes in one view and
+  containers in the other two, and a row's id is whichever it is; notes and
+  containers each count from 1. Ctrl-X (archive) took the current row's id
+  for a note's whatever the view, and so did `:set context`, `:set folder`
+  and the picker (Ctrl-C, Ctrl-F, `:newc`, `:newf`), `:refreshimageinfo`,
+  and `displayNote`, which the image commands call. On this machine every
+  one of the 31 contexts and 19 folders has the id of a note. Run in the TUI
+  on a copy of the database, before: `:contexts`, Ctrl-X said "Toggle
+  archive for context id 29 succeeded" and wrote note 29's archived flag
+  (set already, as it happened: a test with a fresh database shows it
+  change), Ctrl-C `2` Enter moved note 29 into another context, and `:toggleimages` drew a note
+  in the pane that had the context's details. After: one note changed
+  becomes none, and each key says "A context cannot be archived" (or put in
+  a folder, a context). `Organizer.onNote` is the one question, asked by
+  `archive`, `mark`, `moveToContext`, `moveToFolder`, `pickContainer`,
+  `openInEditor`, `copyEntry`, `refreshImageInfo` and
+  `convertGoogleDriveURLs` (four of them had a check of the view of their
+  own, each worded differently). `displayNote` does nothing in a container view.
+  `:contexts` and `:folders` clear the marks as every other change of list
+  does: marks are note ids, and a container with a marked note's number was
+  drawn marked. Not changed: after a resize in a container view the right
+  pane is empty until the row changes. Tests:
+  `organizer_container_view_test.go`.

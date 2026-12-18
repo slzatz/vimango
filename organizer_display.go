@@ -506,8 +506,15 @@ func deleteAllKittyImages() {
 	os.Stdout.WriteString(deleteCmd)
 }
 
-// render and display the markdown note
+// displayNote renders the current row's note in the right pane. In a list of
+// contexts or folders there is no note to draw, and the pane keeps the
+// container's details: the row's id is the container's there, and the
+// commands that draw the note again (:toggleimages, :imagescale) drew the
+// note that had that number.
 func (o *Organizer) displayNote() {
+	if o.view != TASK {
+		return
+	}
 	if len(o.rows) == 0 {
 		o.Screen.eraseRightScreen()
 		return
