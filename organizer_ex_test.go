@@ -357,7 +357,7 @@ func TestWriteGivesANewRowItsNote(t *testing.T) {
 	}
 
 	// changing the title again renames that note
-	o.rows[0].title, o.rows[0].dirty = "renamed", true
+	o.typeKeys(t, "ccrenamed\x1b")
 	o.ex(t, "w")
 	if title, _ := o.Store.Title(id); title != "renamed" || count() != 2 || o.rows[0].id != id {
 		t.Errorf("after a second :w: note %d is %q, %d notes, the row's id %d", id, title, count(), o.rows[0].id)
@@ -455,7 +455,6 @@ func TestRowsReadAgainForgetUndo(t *testing.T) {
 	o.fr, o.fc = 0, 0
 	o.readRowsIntoBuffer()
 	vim.SetCursorPosition(1, 0)
-	o.bufferTick = o.vbuf.GetLastChangedTick()
 
 	captureStdout(t, func() { o.organizerProcessKey('u') })
 	if got := strings.Join(o.vbuf.Lines(), "|"); got != "another note|and a second" {

@@ -28,22 +28,20 @@ type Organizer struct {
 	altRowoff int //the number of rows scrolled in the right window (aka number of top rows now off-screen)
 	coloff    int //the number of display columns of the current title scrolled off the left
 
-	rows           []Row
-	filter         string
-	sort           string
-	sortPriority   bool
-	command_line   string
-	note           []string // the preview
-	command        string
-	show_deleted   bool
-	view           View
-	altView        View //int
-	taskview       int
-	marked_entries map[int]struct{} // map instead of list makes toggling a row easier
-	highlight      [2]int
-	vbuf           *vim.Buffer
-	bufferTick     int
-	//saveTick              int
+	rows                  []Row
+	filter                string
+	sort                  string
+	sortPriority          bool
+	command_line          string
+	note                  []string // the preview
+	command               string
+	show_deleted          bool
+	view                  View
+	altView               View //int
+	taskview              int
+	marked_entries        map[int]struct{} // map instead of list makes toggling a row easier
+	highlight             [2]int
+	vbuf                  *vim.Buffer
 	normalCmds            map[string]func(*Organizer)
 	exCmds                map[string]func(*Organizer, exArgs)
 	commandRegistry       *pane.CommandRegistry[func(*Organizer, exArgs)]
@@ -97,7 +95,6 @@ func (o *Organizer) setRows(rows []Row) (empty bool) {
 	}
 	o.readRowsIntoBuffer()
 	vim.SetCursorPosition(1, 0)
-	o.bufferTick = o.vbuf.GetLastChangedTick()
 	return empty
 }
 

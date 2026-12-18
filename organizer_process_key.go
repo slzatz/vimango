@@ -16,6 +16,7 @@ func (o *Organizer) organizerProcessKey(c int) (redraw RedrawScope) {
 		o.showMessage("")
 		o.command = ""
 		vim.SendKey("<esc>")
+		o.rowsFollowVim(false) // an insert with a count is carried out by the <esc>
 		//o.last_mode = o.mode // not sure this is necessary
 		o.mode = NORMAL
 		o.altRowoff = 0
@@ -50,24 +51,54 @@ func (o *Organizer) organizerProcessKey(c int) (redraw RedrawScope) {
 	return
 }
 
-func (o *Organizer) updateRowStatus() {
-	row := &o.rows[o.fr]
-	tick := o.vbuf.GetLastChangedTick()
-	if tick > o.bufferTick {
-		row.dirty = true
-		o.bufferTick = tick
+// rowsFollowVim brings the rows into step with vim after a key. The titles are
+// edited in vim's buffer, a line a row, and vim can do more there than change
+// the line the cursor is on, so what a row holds is read back from the buffer
+// and never worked out from the key. A line that is no longer its row's title
+// is a title not yet saved. changed is the rows that are.
+//
+// What vim may not do is add or take away a line: the rows are the notes, and
+// a row has no note to be if a line is put in, and its note is still there if
+// its line is deleted. A key that left more or fewer lines than rows (dd, p
+// after yy, r and Enter, Backspace at the start of a title) is taken back:
+// the lines are set again from the rows, which hold the titles as they were
+// before the key, with the cursor where it was, and ok is false. An insert
+// that was going on goes on; any other mode ends in NORMAL. Until 2026-12-18
+// nothing looked: after dd the row took the next note's title and Enter saved
+// it over its own, and a line added below the last row was an index past the
+// rows.
+func (o *Organizer) rowsFollowVim(inserting bool) (changed []int, ok bool) {
+	lines := o.vbuf.Lines()
+	if len(lines) != len(o.rows) {
+		if !inserting {
+			vim.SendKey("<esc>") // out of the insert that cj began, or a selection
+		}
+		o.readRowsIntoBuffer()
+		o.fc = min(o.fc, len(o.rows[o.fr].title))
+		vim.SetCursorPosition(o.fr+1, o.fc)
+		o.ShowMessage(BL, "Titles are one line each: change undone")
+		return nil, false
 	}
+	for i, line := range lines {
+		if o.rows[i].title != line {
+			o.rows[i].title = line
+			o.rows[i].dirty = true
+			changed = append(changed, i)
+		}
+	}
+	return changed, true
 }
 
-func (o *Organizer) updateRowStatus2() bool {
-	row := &o.rows[o.fr]
-	tick := o.vbuf.GetLastChangedTick()
-	if tick > o.bufferTick {
-		row.dirty = true
-		o.bufferTick = tick
-		return true
+// redrawFor is how much of the list has to be drawn again for rows that
+// changed: the current row alone, or all of it when another one did.
+func (o *Organizer) redrawFor(changed []int) RedrawScope {
+	switch {
+	case len(changed) == 0:
+		return RedrawNone
+	case len(changed) == 1 && changed[0] == o.fr:
+		return RedrawPartial
 	}
-	return false
+	return RedrawFull
 }
 
 func (o *Organizer) InsertModeKeyHandler(c int) (redraw RedrawScope) {
@@ -78,23 +109,23 @@ func (o *Organizer) InsertModeKeyHandler(c int) (redraw RedrawScope) {
 		o.mode = NORMAL
 		row := &o.rows[o.fr]
 		row.dirty = false
-		o.bufferTick = o.vbuf.GetLastChangedTick()
 		o.command = ""
 		return RedrawPartial // was RedrawFull
 	}
 
 	pane.SendToVim(c)
 
-	s := o.vbuf.Lines()[o.fr]
-	o.rows[o.fr].title = s
+	changed, ok := o.rowsFollowVim(true)
+	if !ok {
+		return RedrawFull
+	}
 	pos := vim.GetCursorPosition()
 	o.fc = pos[1]
 	// need to prevent row from changing in INSERT mode; for instance, an when an up or down arrow is pressed
 	if o.fr != pos[0]-1 {
 		vim.SetCursorPosition(o.fr+1, o.fc)
 	}
-	o.updateRowStatus()
-	return
+	return max(redraw, o.redrawFor(changed))
 }
 
 func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
@@ -108,7 +139,6 @@ func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
 			o.writeTitle() // now updates ftsTitle if taskview == BY_FIND
 			vim.SendKey("<esc>")
 			row.dirty = false
-			o.bufferTick = o.vbuf.GetLastChangedTick()
 			redraw = RedrawPartial
 			return
 		}
@@ -143,10 +173,11 @@ func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
 	// anything sent to vim should only require the active screen line to be redrawn
 	// however if the row changes we need to erase the > from the previous row
 	pane.SendToVim(c)
-	if o.updateRowStatus2() {
-		redraw = RedrawPartial
-	} else {
-		redraw = RedrawNone
+	changed, ok := o.rowsFollowVim(false)
+	if !ok {
+		o.command = ""
+		o.mode = NORMAL
+		return RedrawFull
 	}
 
 	mode := vim.GetCurrentMode()
@@ -184,10 +215,9 @@ func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
 			o.displayContainerInfo()
 		}
 	}
-	s := o.vbuf.Lines()[o.fr]
-	o.rows[o.fr].title = s
-	//firstLine := vim.WindowGetTopLine() // doesn't seem to work
-	//o.updateRowStatus()
+	// (after the row is the cursor's: u goes to the row whose title it changes)
+	redraw = o.redrawFor(changed)
+	s := o.rows[o.fr].title
 	o.command = ""
 	if mode == vim.ModeInsert && o.mode != INSERT {
 		o.showMessage("\x1b[1m-- INSERT --\x1b[0m")
@@ -195,7 +225,7 @@ func (o *Organizer) NormalModeKeyHandler(c int) (redraw RedrawScope) {
 	o.mode = modeMap[mode] // note that ModeCmdline => SEARCH (it is also COMMAND)
 	if o.mode == VISUAL {
 		o.setVisualHighlight(s, vim.GetVisualRange())
-		redraw = RedrawPartial
+		redraw = max(redraw, RedrawPartial)
 	}
 	o.ShowMessage(BL, "%s", s)
 	//could put this redraw inside if o.mode == VISUAL and then check GetLastChangedTick
@@ -214,16 +244,18 @@ func (o *Organizer) VisualModeKeyHandler(c int) {
 	}
 
 	pane.SendToVim(c)
-	o.bufferTick = o.vbuf.GetLastChangedTick()
-	s := o.vbuf.Lines()[o.fr]
-	o.rows[o.fr].title = s
+	if _, ok := o.rowsFollowVim(false); !ok {
+		o.mode = NORMAL
+		o.command = ""
+		return
+	}
+	s := o.rows[o.fr].title
 	pos := vim.GetCursorPosition()
 	o.fc = pos[1]
 	// need to prevent row from changing in VISUAL mode; this catches j,k,g,G and arrow keys
 	if o.fr != pos[0]-1 {
 		vim.SetCursorPosition(o.fr+1, o.fc)
 	}
-	o.updateRowStatus()
 	mode := vim.GetCurrentMode() // I think just a few possibilities - stay in VISUAL or something like 'x' switches to NORMAL and : to command
 	o.mode = modeMap[mode]       // note that ModeCmdline => SEARCH (it is also COMMAND)
 	o.command = ""

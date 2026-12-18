@@ -2355,3 +2355,29 @@ repositories:
   drawn marked. Not changed: after a resize in a container view the right
   pane is empty until the row changes. Tests:
   `organizer_container_view_test.go`.
+- **The organizer's rows follow vim's buffer, and vim adds and takes away no
+  line.** From the review. The titles are lines of a vim buffer and every
+  key not the organizer's own goes to vim; after each, the organizer copied
+  the line under the cursor into the current row and marked that row changed
+  if vim's change tick had moved. Nothing asked whether the buffer still had
+  a line for every row. Run in the TUI on a copy of the database: `dd` and
+  Enter on the first note gave it the second note's title, in the database
+  ("Read this every day" became "Vimango image/data cleanup
+  (2026-08-14)"). In a test: `Gyyp` was an index past the rows and a panic;
+  `dj` and `dG` wrote the wrong or an empty title; `r` and Enter split a
+  title; Backspace at the start of a title in an insert, and Delete at its
+  end, joined two. Two quieter ones the same copy had: a change made in
+  VISUAL (`vld`) was shown and never marked, so neither Enter nor `:w`
+  saved it (the handler moved its record of the tick before comparing with
+  it), and an operator over several rows (`g~G`) changed lines whose rows
+  were not told. Now `rowsFollowVim` reads every row back from the buffer
+  after every key, and a key that changed the number of lines is undone by
+  setting the lines again from the rows; `Organizer.bufferTick` and the two
+  `updateRowStatus` functions are gone. The same keys on the same copy
+  afterwards: "Titles are one line each: change undone" three times and no
+  note changed. `scripts/test-sanitized.sh --go-only` is clean (the lines
+  are set while an insert is going on, which is new). What it costs: the
+  undo history of the titles, whenever a key is taken back. Tests:
+  `organizer_titles_test.go`; `TestWriteGivesANewRowItsNote` now changes its
+  title by typing, since a title written into the row by hand is put back
+  from the buffer at the next key.
