@@ -81,6 +81,29 @@ func TestEventLoopPastes(t *testing.T) {
 	}
 }
 
+// A typed character of any code point, all the way. The loop makes one number
+// of a key -- the character, or the reader's code for a key that is none -- and
+// until 2026-12-18 the codes began at 1000: an em dash was a key without a name.
+func TestEventLoopTypesCharactersOfAnyCodePoint(t *testing.T) {
+	a, ids := editorOnlyApp(t, "alpha")
+	a.keyEvents = make(chan terminal.Key, 64)
+	vim.ExecuteCommand("mapclear | mapclear!")
+
+	captureStdout(t, func() {
+		if err := a.openEditor(ids[0], ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range "A — “日”😀\x1b:x\r" {
+			a.keyEvents <- terminal.Key{Regular: r}
+		}
+		a.handleEvents() // :x ends it: --editor has one note
+	})
+
+	if text, err := a.Store.Note(ids[0]); err != nil || text != "alpha — “日”😀" {
+		t.Errorf("the note is %q (%v), want %q", text, err, "alpha — “日”😀")
+	}
+}
+
 // A mapping that types itself again never ends: the event loop is inside
 // libvim for good. A Ctrl-C the key reader reads meanwhile stops it, the
 // message line says so, and the note goes on as before -- here an x and :x,

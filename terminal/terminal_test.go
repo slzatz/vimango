@@ -4,7 +4,26 @@ import (
 	"bufio"
 	"strings"
 	"testing"
+	"unicode"
 )
+
+// The codes for keys that are no character travel as one number with the
+// characters typed, so each has to be a number no typed character is -- and
+// still a code point of its own, because the organizer keys its commands by
+// string(rune(code)).
+func TestSpecialKeyCodesAreNoTypedCharacter(t *testing.T) {
+	seen := map[string]int{}
+	for code := KeyArrowLeft; code <= KeyPaste; code++ {
+		if !unicode.Is(unicode.Co, rune(code)) {
+			t.Errorf("code %d (U+%04X) is not in a private use area: it is a character someone can type", code, code)
+		}
+		s := string(rune(code))
+		if other, dup := seen[s]; dup || s == string(unicode.ReplacementChar) {
+			t.Errorf("code %d is %q as a string, as %d is", code, s, other)
+		}
+		seen[s] = code
+	}
+}
 
 // keys reads every key from input the way the app does: ErrNoInput (a
 // sequence dropped whole) is skipped, anything else stops.

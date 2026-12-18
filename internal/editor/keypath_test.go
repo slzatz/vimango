@@ -55,10 +55,10 @@ func TestBufferChangingExCommandRequestsRedraw(t *testing.T) {
 	}
 }
 
-// Keys with no character (F-keys, Ins) arrive as synthetic codes above any
-// real rune. Only the ones in termcodes mean anything to vim; forwarding any
-// other one types its code point as text, because string(rune(1011)) is the
-// Greek letter that 1011 happens to name. F1 and F2 used to collide with
+// Keys with no character (F-keys, Ins) arrive as synthetic codes, numbers no
+// typed character has. Only the ones in termcodes mean anything to vim;
+// forwarding any other one types its code point as text, because
+// string(rune(code)) is a character. F1 and F2 used to collide with
 // constants named NOP and SHIFT_TAB, and F3 upward had no name here at all.
 func TestSyntheticKeysAreNotForwarded(t *testing.T) {
 	unmapped := []struct {
@@ -190,5 +190,37 @@ func TestKeyThatLeavesTheNoteComesBack(t *testing.T) {
 	}
 	if strings.Contains(out, "line 1 of 2") {
 		t.Errorf("vim's report on the other buffer was shown: %q", out)
+	}
+}
+
+// A character is typed whatever its code point. Until 2026-12-18 the reader's
+// codes for keys that are no character began at 1000, and "a synthetic key" was
+// every number from there up: an em dash typed in a note (U+2014) was dropped
+// as a key vim has no name for, and so was every character from U+03E8 on --
+// curly quotes, CJK, an emoji. Pasted they arrived; typed they did not.
+func TestTypedCharactersOfAnyCodePointReachVim(t *testing.T) {
+	const typed = "a—b…c’d€e日f😀gϨhπé"
+	e := newTestEditor(t, "alpha")
+	e.ProcessKey('A')
+	for _, r := range typed {
+		e.ProcessKey(int(r))
+	}
+	e.ProcessKey('\x1b')
+	if got, want := e.vbuf.Lines()[0], "alpha"+typed; got != want {
+		t.Errorf("typed in INSERT: the note has %q, want %q", got, want)
+	}
+
+	// on a command line, and as the character r waits for
+	e = newTestEditor(t, "x-y")
+	e.sendKeys(":")
+	e.ProcessKey('—')
+	if e.command_line != "—" {
+		t.Errorf("typed on a command line: it holds %q, want an em dash", e.command_line)
+	}
+	e.ProcessKey('\x1b')
+	e.sendKeys("lr")
+	e.ProcessKey('—')
+	if got, want := e.vbuf.Lines()[0], "x—y"; got != want {
+		t.Errorf("r and an em dash: the note has %q, want %q", got, want)
 	}
 }

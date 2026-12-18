@@ -10,10 +10,21 @@ import (
 	"unicode"
 )
 
-// Special keys
+// Special keys: what a key that is no character is in Key.Special.
+//
+// The event loop hands a key on as one number, the character typed or one of
+// these, so a code has to be a number no typed character is. They are code
+// points at the end of Unicode's last private use area (plane 16), which no
+// keyboard sends -- and code points still, each its own, because the organizer
+// keys its table of commands by string(rune(code)). KeyPaste stays the last:
+// pane.IsSyntheticKey is the range from KeyArrowLeft to it.
+//
+// Until 2026-12-18 they began at 1000, which is U+03E8, and every number from
+// there up was taken for one of them: an em dash typed in a note, a curly
+// quote, CJK, an emoji were each a key vim has no name for, and dropped.
 const (
 	KeyNoSpl = iota
-	KeyArrowLeft = iota + 999//ARROW_LEFT //KeyArrowLeft
+	KeyArrowLeft = iota + 0x10FF00 - 1 //ARROW_LEFT //KeyArrowLeft
 	KeyArrowRight //ARROW_RIGHT //KeyArrowRight
 	KeyArrowUp //ARROW_UP //KeyArrowUp
 	KeyArrowDown //ARROW_DOWN //KeyArrowDown

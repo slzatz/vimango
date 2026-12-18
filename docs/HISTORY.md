@@ -2235,3 +2235,36 @@ repositories:
   line indented four columns at the top of a note is code to markdown, and
   the line saying the kind, indented with it, is code too (so it was
   before). Tests: `vimrc_callout_test.go`.
+
+## 2026-12-18
+
+- **A review of the oldest code**, at Steve's question whether the code he
+  wrote by hand before there were coding agents could be better. What is
+  oldest was found with `git blame`: of 24,174 lines of Go outside the
+  tests, 11,139 were older than 2026-11-08 and about 1,000 older than March
+  2025, most of them in `internal/sync/sync.go`, the organizer's files and
+  the terminal's images. The entries that follow are what it found, as each
+  was fixed. Steve's point before any of it: he has stopped using keywords,
+  and a fault in the code for them is a reason to talk about removing them,
+  not to mend it.
+- **A typed character above U+03E7 was dropped.** The key reader's codes for
+  the keys that are no character (the arrows, Home, the function keys) began
+  at 1000, the event loop hands a key on as one number, the character or the
+  code, and `pane.IsSyntheticKey` was "1000 or more": so an em dash typed in
+  a note, a curly quote, `…`, `€`, CJK or an emoji was a key vim has no name
+  for, and nothing happened. In INSERT, on a command line, after `r` and
+  `f`, and on the organizer's command line; U+03E8 to U+03F0 were the arrows
+  and their neighbours. Pasted text was whole, since a paste is not keys,
+  which is how it went unseen. Through the event loop, `A — “日”😀` typed
+  after "alpha" left `alpha  `. The fault was in code written since the
+  editor's keys were tidied, not in the old code: the comment over the guard
+  said the codes were "well above any rune a terminal will send". Now the
+  codes are the last code points of Unicode's private use area in plane 16
+  (`terminal.KeyArrowLeft` is U+10FF00) and the guard is the range of them.
+  They are still code points, not numbers past the last one, because the
+  organizer keys its table of commands by `string(rune(code))`, where every
+  number past U+10FFFF is the same string. Tests:
+  `TestSpecialKeyCodesAreNoTypedCharacter` (`terminal/`),
+  `TestTypedCharactersAreNotSyntheticKeys` (`internal/pane`),
+  `TestTypedCharactersOfAnyCodePointReachVim` (`internal/editor`),
+  `TestEventLoopTypesCharactersOfAnyCodePoint`.

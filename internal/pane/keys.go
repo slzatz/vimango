@@ -6,12 +6,12 @@ import (
 )
 
 // Keys that produce no character -- the arrows, Home, the function keys --
-// arrive from the key reader as synthetic codes well above any rune a
-// terminal will send (terminal.KeyArrowLeft and up).
+// arrive from the key reader as synthetic codes, numbers that no typed
+// character has (terminal.KeyArrowLeft to terminal.KeyPaste; why those, there).
 //
 // IsSyntheticKey is what keeps that safe. Only the codes VimKeyName knows mean
 // anything to vim; every other synthetic code has to be dropped rather than
-// forwarded, because string(rune(c)) on one of them is a Greek letter, not a
+// forwarded, because string(rune(c)) on one of them is a character, not a
 // keystroke. A key added to the terminal package is therefore inert by
 // default instead of inserting mojibake into a note.
 
@@ -38,8 +38,12 @@ func VimKeyName(c int) (name string, ok bool) {
 }
 
 // IsSyntheticKey reports whether c is one of the reader's codes rather than a
-// character the user actually typed.
-func IsSyntheticKey(c int) bool { return c >= terminal.KeyArrowLeft }
+// character the user actually typed. The codes are a range with characters on
+// both sides of it: "everything from KeyArrowLeft up" is what dropped every
+// typed character from U+03E8 on, when the codes began at 1000.
+func IsSyntheticKey(c int) bool {
+	return c >= terminal.KeyArrowLeft && c <= terminal.KeyPaste
+}
 
 // SendToVim forwards one key. VimKeyName names the synthetic keys vim
 // understands; any other synthetic code is dropped, since vim would insert its
