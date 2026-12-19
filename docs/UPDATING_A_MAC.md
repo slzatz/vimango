@@ -301,10 +301,11 @@ bundle (which is why vimango was pulled first), signs it and launches it. You
 should see `→ swift build`, `→ go build vimango-sync`, `→ codesign`,
 `→ launching`.
 
-**Two tools hybrid runs are installed per machine, outside both repos**: marp,
-which draws a Marp deck's slides, and markmap, which draws a mind map (a note
-with `markmap:` in its frontmatter, since 2026-12-03). `run.sh` installs
-neither, but ends with a note naming whichever is missing and the command for
+**Three tools hybrid runs are installed per machine, outside both repos**: marp,
+which draws a Marp deck's slides, markmap, which draws a mind map (a note
+with `markmap:` in its frontmatter, since 2026-12-03), and d2, which draws a
+diagram (a note with `d2: true` there, since 2026-12-19). `run.sh` installs
+none, but ends with a note naming whichever is missing and the command for
 it:
 
 ```bash
@@ -312,9 +313,11 @@ brew install marp-cli
 brew install node                 # if there is no npm yet
 npm install -g @markmap/cli
 ~/vimango_hybrid/scripts/test-markmap.sh    # every line "ok"
+brew install d2
+~/vimango_hybrid/scripts/test-d2.sh         # every line "ok"
 ```
 
-Without them the app runs as before; a deck or a map shows as its text, and
+Without them the app runs as before; a deck, a map or a diagram shows as its text, and
 the status line says which tool is missing. No rebuild is needed after
 installing one.
 
@@ -411,5 +414,5 @@ CGO_ENABLED=1 go build --tags=fts5
 ./vimango --migrate                        # two lines; a second run: already up to date
 cd ~/vimango_hybrid
 git switch dev && git pull --ff-only
-./scripts/run.sh                           # ends by naming marp or markmap if missing
+./scripts/run.sh                           # ends by naming marp, markmap or d2 if missing
 ```

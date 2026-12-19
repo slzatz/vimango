@@ -44,6 +44,12 @@ func main() {
 		os.Exit(RunRenderMarkdown(id, DetermineImageTags(os.Args)))
 	}
 
+	// --d2-source <id>, headless: print the D2 in the note, its text after
+	// the frontmatter, and exit (d2.go).
+	if id := DetermineD2Source(os.Args); id != -1 {
+		os.Exit(RunD2Source(id))
+	}
+
 	// --refresh-images <id>, headless: download the note's Drive images
 	// into the image cache again, report, and exit.
 	if id := DetermineRefreshImages(os.Args); id != -1 {

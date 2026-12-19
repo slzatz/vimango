@@ -25,6 +25,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/slzatz/vimango/internal/frontmatter"
 	"github.com/slzatz/vimango/internal/pane"
 	"github.com/slzatz/vimango/internal/store"
 	"github.com/slzatz/vimango/vim"
@@ -224,11 +225,27 @@ func Open(host Host, id int, title string) (*Editor, error) {
 	e.vbuf.SetLines(0, -1, strings.Split(note, "\n"))
 	e.resyncFromVim()
 	e.noteIs(note)                                // the note as read is the note as saved
+	e.highlightSyntax = !plainAtOpen(note)        // markdown's highlighting, unless the text is not markdown
 	e.startRecovery()                             // and what an editor that stopped unexpectedly left of it
 	e.fitListings()                               // vim's listings laid out for the box they are shown in
 	vim.SetScreenLayout(e)                        // gj, gk, H, M, L, g0, g^, gm, g$, and the commands that scroll
 	vim.SetSubstituteConfirm(e.confirmSubstitute) // ":s" with the c flag asks the editor
 	return e, nil
+}
+
+// plainAtOpen is whether a note is opened with the markdown highlighting
+// off: one whose frontmatter has a "d2" key at its top level, which makes
+// its text D2 and not markdown (a diagram; d2.go in the application has the
+// rest). In D2 a "#" starts a comment, which the highlighting would draw as
+// a heading, and its "*" and "_" are no emphasis.
+//
+// Asked once, of the note as it is opened. After that the highlighting is
+// the user's (:syntax), so a save does not turn back on what they turned
+// off; a note that becomes a diagram while it is open is drawn plain the
+// next time it is opened.
+func plainAtOpen(note string) bool {
+	block, _, ok := frontmatter.Split(note)
+	return ok && frontmatter.HasKey(block, "d2")
 }
 
 // NoticeBox is what the editor needs of the box that text other than the

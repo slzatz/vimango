@@ -117,6 +117,27 @@ func TestSyntaxLeavesTheMarginAlone(t *testing.T) {
 	}
 }
 
+// A note whose frontmatter has a d2 key is D2 and not markdown, and is
+// opened with the highlighting off; every other note with it on.
+func TestPlainAtOpen(t *testing.T) {
+	for note, want := range map[string]bool{
+		"---\nd2: true\n---\nx -> y\n":            true,
+		"---\nd2:\n---\n# a comment\nx -> y\n":    true,
+		"---\r\nd2: true\r\n---\r\nx -> y\r\n":    true,
+		"---\nd2: false\n---\nx -> y\n":           false,
+		"---\nmarkmap: true\n---\n# Root\n":       false,
+		"---\nmetadata:\n  d2: true\n---\ntext\n": false,
+		"d2: true\n\nno frontmatter\n":            false,
+		"---\nd2: true\nnever closed\n":           false,
+		"# a note\n":                              false,
+		"":                                        false,
+	} {
+		if got := plainAtOpen(note); got != want {
+			t.Errorf("plainAtOpen(%q) = %v, want %v", note, got, want)
+		}
+	}
+}
+
 // :syntax and its aliases :md and :markdown turn the highlighting on and off,
 // or toggle it with no argument, typed as the user types them. Anything else
 // changes nothing.

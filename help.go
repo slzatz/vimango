@@ -24,6 +24,9 @@ var validFlags = map[string]bool{
 	// takes a value: --refresh-images <id>; headless, downloads the note's
 	// Google Drive images again into the image cache, and exits
 	"--refresh-images": true,
+	// takes a value: --d2-source <id>; headless, prints the D2 in the note
+	// (its text after the frontmatter), and exits (d2.go)
+	"--d2-source": true,
 	// Headless, for a program that works on the notes (note_text.go,
 	// note_changes.go). Each of the first five takes a note's tid.
 	"--read-note":       true, // print the note's text
@@ -68,7 +71,7 @@ var tidFlags = []string{"--read-note", "--write-note", "--set-title", "--set-con
 
 // noteIDFlags are the flags followed by a number that names a note: its
 // local id, or for tidFlags its tid.
-var noteIDFlags = append([]string{"--open", "--render-html", "--render-markdown", "--refresh-images"}, tidFlags...)
+var noteIDFlags = append([]string{"--open", "--render-html", "--render-markdown", "--refresh-images", "--d2-source"}, tidFlags...)
 
 // valueFlags are the flags followed by a value that is not a note's number.
 var valueFlags = []string{"--rename-context", "--rename-folder", "--new-note", "--new-context", "--new-folder", "--undo-change", "--upload-image",
@@ -76,7 +79,7 @@ var valueFlags = []string{"--rename-context", "--rename-folder", "--new-note", "
 
 // headlessFlags are the flags that each do one thing and exit, so that only
 // one of them may be given.
-var headlessFlags = append([]string{"--render-html", "--render-markdown", "--refresh-images", "--rename-context", "--rename-folder",
+var headlessFlags = append([]string{"--render-html", "--render-markdown", "--refresh-images", "--d2-source", "--rename-context", "--rename-folder",
 	"--new-note", "--new-context", "--new-folder", "--undo-change", "--upload-image",
 	"--list-notes", "--search-notes", "--list-contexts", "--list-folders"}, tidFlags...)
 
@@ -214,9 +217,12 @@ OPTIONS:
         for host applications embedding a preview pane. Google Drive
         images are inlined as data URIs when Drive is configured. A Marp
         deck (frontmatter with marp: true) has
-        <meta name="vimango-marp-deck" content="true"> in its <head>, and
-        a markmap (frontmatter with a markmap: key) has
-        <meta name="vimango-markmap" content="true">.
+        <meta name="vimango-marp-deck" content="true"> in its <head>, a
+        markmap (frontmatter with a markmap: key) has
+        <meta name="vimango-markmap" content="true">, and a D2 diagram
+        (frontmatter with a d2: key) has
+        <meta name="vimango-d2" content="true">, with its text shown as
+        code and not as markdown.
 
     --render-markdown <id>
         Print the markdown of the note with the given database id on
@@ -234,6 +240,12 @@ OPTIONS:
         The size is the alt text's, as Marp writes one: w:300 or h:200,
         the other side following the image's shape. With neither, 240
         wide, or the image's own width if that is less.
+
+    --d2-source <id>
+        Print the D2 in the note with the given database id on stdout and
+        exit: its text after the frontmatter, or all of it if it has
+        none. Headless; for a host that draws the diagram with the d2
+        command (a note whose frontmatter has a d2: key is a diagram).
 
     --refresh-images <id>
         Download the Google Drive images of the note with the given

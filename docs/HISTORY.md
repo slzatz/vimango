@@ -2406,3 +2406,20 @@ repositories:
   and said "New (new) container written" for a rename too. Tests:
   `organizer_save_test.go`, and in `internal/store` the two methods on a
   row that is not there.
+- **A D2 diagram's page says it is one, and its editor opens plain**
+  (2026-12-19). For vimango_hybrid, which now draws a note of D2 with the
+  d2 CLI as it draws a deck with marp and a map with markmap. The note is
+  frontmatter with `d2: true` and then D2 as typed: the user chose that
+  over a fenced block in a markdown note, and asked that the editor turn
+  its markdown highlighting off for such a note by itself. Three things
+  here. `--render-html` marks the page (`d2Meta`) and writes the text
+  under the frontmatter card as one block of code, since goldmark would
+  make headings of D2's comments. `--d2-source <id>` prints the text after
+  the frontmatter, so the host has no rule of its own for where that is.
+  And `Editor.Open` sets `highlightSyntax` from the note
+  (`plainAtOpen`), once; `:syntax` still toggles it. `isMarkmap`'s regexp
+  became `frontmatter.HasKey`, which both keys now ask. In a pty on a copy
+  of the database: a D2 note's first screen has no heading or bold escape
+  for its `# comment` and `**asks**`, `:syntax` brings both, and a
+  markdown note opens with them as before. Tests: `d2_test.go`,
+  `internal/frontmatter/key_test.go`, `TestPlainAtOpen`.

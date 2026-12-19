@@ -129,7 +129,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 	body := markdownContent
 	var frontmatterCard string
 	var extensions []goldmark.Extender
-	var isDeck, isMap bool
+	var isDeck, isMap, isDiagram bool
 	if fm, rest, ok := frontmatter.Split(markdownContent); ok {
 		// A deck's instructions to Marp are labels, and its CSS stays
 		// out of this page (marp.go).
@@ -138,19 +138,28 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 		}
 		// A note can be shown one way: the one that is both is a deck.
 		isMap = !isDeck && isMarkmap(fm)
+		// ...and one that is neither may be a D2 diagram (d2.go).
+		isDiagram = !isDeck && !isMap && isD2(fm)
 		if entries := frontmatter.Parse(fm); entries != nil {
 			frontmatterCard, body = frontmatterHTML(entries), rest
 		}
 	}
 
-	// Pre-process markdown to handle Google Drive images
-	processedMarkdown, err := r.inlineImages(body, markdownImage, imagePlaceholderHTML)
-	if err != nil {
-		return "", fmt.Errorf("failed to preprocess markdown images: %v", err)
-	}
+	var htmlContent string
+	if isDiagram {
+		// A diagram's text is D2, not markdown: shown as the code it is,
+		// with no image looked for in it (d2.go).
+		htmlContent = frontmatterCard + d2CodeHTML(body)
+	} else {
+		// Pre-process markdown to handle Google Drive images
+		processedMarkdown, err := r.inlineImages(body, markdownImage, imagePlaceholderHTML)
+		if err != nil {
+			return "", fmt.Errorf("failed to preprocess markdown images: %v", err)
+		}
 
-	// Convert markdown to HTML using goldmark
-	htmlContent := frontmatterCard + r.markdownToHTML(processedMarkdown, extensions...)
+		// Convert markdown to HTML using goldmark
+		htmlContent = frontmatterCard + r.markdownToHTML(processedMarkdown, extensions...)
+	}
 
 	// Wrap in basic HTML template
 	htmlTemplate := `<!DOCTYPE html>
@@ -160,6 +169,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {{if .IsDeck}}` + marpDeckMeta + `
     {{end}}{{if .IsMap}}` + markmapMeta + `
+    {{end}}{{if .IsD2}}` + d2Meta + `
     {{end}}<title>{{.Title}}</title>
     <style>
         body {
@@ -763,6 +773,7 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 		ShowTitle  bool
 		IsDeck     bool
 		IsMap      bool
+		IsD2       bool
 		Content    template.HTML
 		Accent     template.CSS
 		CodeAccent template.CSS
@@ -773,7 +784,9 @@ func (r htmlRenderer) render(title, markdownContent string) (string, error) {
 		// slides instead (marpDeckMeta).
 		IsDeck: isDeck,
 		// And that it is a markmap, so it can show the map (markmapMeta).
-		IsMap:   isMap,
+		IsMap: isMap,
+		// Or a D2 diagram, so it can show the diagram (d2Meta).
+		IsD2:    isDiagram,
 		Content: template.HTML(htmlContent),
 		// template.CSS is safe here: accents only returns
 		// regex-validated hex or fixed keywords.
