@@ -83,7 +83,9 @@ func main() {
 	}
 	// --upload-image: a picture on this machine, to Google Drive (image_upload.go)
 	if path, ok := flagValue(os.Args, "--upload-image"); ok {
-		os.Exit(RunUploadImage(path))
+		folder, _ := flagValue(os.Args, "--drive-folder")
+		name, _ := flagValue(os.Args, "--name")
+		os.Exit(RunUploadImage(path, folder, name))
 	}
 
 	// --migrate: bring vimango.db up to date, report, and exit (migrate.go)

@@ -45,6 +45,8 @@ var validFlags = map[string]bool{
 	"--text-from-stdin": true, // with --new-note: its text is read from stdin
 	"--undo-change":     true, // takes a change's label
 	"--upload-image":    true, // takes a file: put it on Google Drive and print its id (image_upload.go)
+	"--drive-folder":    true, // takes a value, with --upload-image: the Drive folder, in place of the year's
+	"--name":            true, // takes a value, with --upload-image: the picture's name, in place of the day's next
 	"--to":              true, // takes a value: what a --set or --rename flag sets
 	"--if-version":      true, // takes a value: the version --read-note printed
 	"--local-id":        true, // the number that names the note is its local id, not its tid
@@ -75,7 +77,7 @@ var noteIDFlags = append([]string{"--open", "--render-html", "--render-markdown"
 
 // valueFlags are the flags followed by a value that is not a note's number.
 var valueFlags = []string{"--rename-context", "--rename-folder", "--new-note", "--new-context", "--new-folder", "--undo-change", "--upload-image",
-	"--to", "--if-version", "--search-notes", "--context", "--folder", "--limit"}
+	"--to", "--if-version", "--search-notes", "--context", "--folder", "--limit", "--drive-folder", "--name"}
 
 // headlessFlags are the flags that each do one thing and exit, so that only
 // one of them may be given.
@@ -332,7 +334,7 @@ OPTIONS:
         variable VIMANGO_CHANGE gives one: every command run with the
         same VIMANGO_CHANGE is one change, taken back together.
 
-    --upload-image <file>
+    --upload-image <file> [--drive-folder <name>] [--name <name>]
         Put a picture that is on this machine on Google Drive, and exit.
         Headless. JPEG or PNG. It goes in the Drive folder named for the
         year (photos_2026, made if it is not there) under the day's next
@@ -341,6 +343,11 @@ OPTIONS:
         photos_2026: gdrive:<id>". Needs the Drive sign-in
         (--gdrive-auth). An upload is not a change to the notes:
         --undo-change does not remove it.
+        --drive-folder puts it in the Drive folder with that name, which
+        has to be there (it is never made). --name is its name there, in
+        place of the day's next: the extension is that of what the file
+        is, whatever was typed, and a name the folder already has gets
+        _2 (said on stderr, like a changed extension).
 
     --local-id
         With --read-note, --write-note, --note-info or a --set flag, the

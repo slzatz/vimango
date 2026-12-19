@@ -2423,3 +2423,21 @@ repositories:
   for its `# comment` and `**asks**`, `:syntax` brings both, and a
   markdown note opens with them as before. Tests: `d2_test.go`,
   `internal/frontmatter/key_test.go`, `TestPlainAtOpen`.
+- **`--upload-image` takes a folder and a name** (2026-12-19):
+  `--drive-folder <name>` and `--name <name>`. For vimango_hybrid, whose
+  user found that several pictures he had given its agent, meant for his
+  `doximity` folder, were in `photos_2026`: the year's folder and the
+  day's next name were the only place and name there were, and nothing he
+  told the agent could change either. He asked for a default folder he
+  could override by telling the agent, and then to be able to name a
+  picture ("name this org_chart.jpg"). With neither option the flag does
+  what it did. A folder that is named has to exist, where the year's is
+  made: a slip in a name must not make a folder. A name is what was
+  typed less a picture's extension, with the extension of what the file
+  is, and `_2`, `_3` where the folder has it (`freePhotoName`, a new
+  `named` on `photoDrive`); a changed extension and a taken name are
+  lines on stderr with exit 0. `--drive-folder` and not `--folder`, which
+  is a note's folder. Tests: `TestUploadImageWhereAndAsWhatItIsTold`.
+  Asked of the real Drive, changing nothing (`VIMANGO_DRIVE_LIVE=1
+  VIMANGO_DRIVE_FOLDER=doximity`): there is one folder of that name. No
+  upload was made with the new options; hybrid's user makes the first.
