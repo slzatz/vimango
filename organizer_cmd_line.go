@@ -690,7 +690,9 @@ func (o *Organizer) find(ex exArgs) {
 		return
 	}
 
-	searchTerms := strings.ToLower(ex.arg)
+	// As typed: FTS5 reads AND, OR and NOT as operators only in capitals, and
+	// matches ordinary words in any case.
+	searchTerms := ex.arg
 	o.mode = NORMAL
 	if len(searchTerms) < 3 {
 		o.ShowMessage(BL, "You need to provide at least 3 characters to search on")

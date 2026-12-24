@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/slzatz/vimango/internal/localdb"
@@ -117,6 +119,29 @@ func TestSearchFindsANoteThatHasNotSynced(t *testing.T) {
 	rows, _ := searcher(db).search("quokka")
 	if len(rows) == 1 && rows[0].ftsTitle != ftsMark+"Quokka"+ftsUnmark+" sightings" {
 		t.Errorf("highlighted title is %q", rows[0].ftsTitle)
+	}
+}
+
+// ":find" hands the query on as typed. FTS5's operators are operators only in
+// capitals, and find used to lowercase the query: "alpha OR beta" then asked
+// for notes holding all three words. Ordinary words match in any case.
+func TestFindKeepsTheOperatorsCase(t *testing.T) {
+	o, _ := newDBOrganizer(t, "alpha", "beta", "alpha beta")
+	for _, tc := range []struct {
+		query string
+		want  string // the titles found, sorted
+	}{
+		{"alpha OR beta", "alpha,alpha beta,beta"},
+		{"alpha AND beta", "alpha beta"},
+		{"alpha NOT beta", "alpha"},
+		{"ALPHA", "alpha,alpha beta"},
+	} {
+		o.ex(t, "find "+tc.query)
+		titles := o.listed(t)
+		slices.Sort(titles)
+		if got := strings.Join(titles, ","); o.taskview != BY_FIND || got != tc.want {
+			t.Errorf(":find %s lists %q, want %q", tc.query, got, tc.want)
+		}
 	}
 }
 
