@@ -214,10 +214,10 @@ CREATE TABLE sync_log (
 ## Search index: task_fts
 
 ```sql
-CREATE VIRTUAL TABLE task_fts USING fts5(title, note, tag);
+CREATE VIRTUAL TABLE task_fts USING fts5(title, note, tag, tokenize='porter unicode61');
 ```
 
-One row per note, with `rowid` = `task.id`.
+One row per note, with `rowid` = `task.id`. Words are stored as their stems (`porter`), so `slides` finds `slide`.
 
 - `title` - the note's title
 - `note` - the note's text

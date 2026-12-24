@@ -201,6 +201,29 @@ func TestMigrateRepairsTheIndex(t *testing.T) {
 	checkIndex(t, db)
 }
 
+// A word finds its other forms, in the title and the text, and a database
+// whose index was made before stemming (2026-12-24) is indexed again.
+func TestSearchFindsOtherFormsOfAWord(t *testing.T) {
+	db := migrated(t)
+	exec(t, db, "DROP TABLE task_fts")
+	exec(t, db, "CREATE VIRTUAL TABLE task_fts USING fts5(title, note, tag)")
+	exec(t, db, "INSERT INTO task (title, note) VALUES ('My presentation', 'one slide on lighthouses')")
+	wantHits(t, db, "presentations") // the premise: whole words alone
+
+	if changes, err := Migrate(db); err != nil || len(changes) != 1 {
+		t.Fatalf("Migrate of an index without stemming: changes %q, err %v; want it rebuilt", changes, err)
+	}
+	for _, q := range []string{"presentations", "slides", "Lighthouse", "presenting AND slide", `"slides on lighthouse"`, "present*"} {
+		wantHits(t, db, q, "My presentation")
+	}
+	// the price: the index holds the stem, so a prefix longer than it finds nothing
+	wantHits(t, db, "presentat*")
+	checkIndex(t, db)
+	if changes, err := Migrate(db); err != nil || len(changes) != 0 {
+		t.Errorf("Migrate again: changes %q, err %v; want none", changes, err)
+	}
+}
+
 // Several programs start at once on a database that needs the index (hybrid
 // launching: previews, an editor, a sync). Each runs Migrate; all must come
 // out with a working index and none with an error.

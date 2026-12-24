@@ -368,8 +368,9 @@ OPTIONS:
         List the notes matching a full-text search of titles, text and
         keywords, best match first, in the form of --list-notes. Headless.
         The query is SQLite FTS5's: words, "a phrase", AND, OR, NOT,
-        prefix*. Text that is not such a query (foo-bar, c++) is searched
-        for as a phrase. At most 20 unless --limit says otherwise.
+        prefix*. A word finds its other forms (slides, slide). Text that
+        is not such a query (foo-bar, c++) is searched for as a phrase. At
+        most 20 unless --limit says otherwise.
 
     --note-info <tid>
         Print what the note with the given tid is, less its text: tid,

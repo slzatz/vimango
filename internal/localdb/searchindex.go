@@ -27,6 +27,11 @@ import (
 // Columns, and so bm25's weights, are as before: title, note, tag, where tag
 // is the note's keywords joined with commas. Keywords hang off the server tid
 // (task_keyword.task_tid), so a note that has not synced has none.
+//
+// Words are stored as their stems (FTS5's porter tokenizer, since 2026-12-24),
+// and so are a query's: "slides" finds "slide". It cannot be turned off for one
+// query, and a prefix longer than the stem finds nothing: "presentation" is
+// stored as "present", so present* finds it and presentat* does not.
 
 // SearchTable is the name of the index. Search it with
 //
@@ -71,7 +76,7 @@ func retagKeyword(kw string) string {
 // with exactly this text, so changing a statement here rebuilds the index on
 // every machine at its next start.
 var searchObjects = map[string]string{
-	SearchTable: `CREATE VIRTUAL TABLE task_fts USING fts5(title, note, tag)`,
+	SearchTable: `CREATE VIRTUAL TABLE task_fts USING fts5(title, note, tag, tokenize='porter unicode61')`,
 
 	// a note is added, or its text or tid (and so its keywords) changes
 	"task_fts_task_ai": `CREATE TRIGGER task_fts_task_ai AFTER INSERT ON task BEGIN` + reindexNote + `

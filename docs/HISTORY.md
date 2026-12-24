@@ -2441,3 +2441,15 @@ repositories:
   Asked of the real Drive, changing nothing (`VIMANGO_DRIVE_LIVE=1
   VIMANGO_DRIVE_FOLDER=doximity`): there is one folder of that name. No
   upload was made with the new options; hybrid's user makes the first.
+- **Search finds the other forms of a word** (2026-12-24): `task_fts` is
+  made with `tokenize='porter unicode61'`. The user asked whether FTS5 was
+  still the right search and tried four rankings side by side on a copy of
+  his notes; whole words alone were the worst ("doximity presentations": no
+  note, 12 with stemming; "slide decks": 4 and 19). `Migrate` sees the new
+  definition and indexes every machine again at its next start (0.6 s for
+  6,050 notes). What it costs, measured there among unarchived notes: a
+  prefix longer than the stem no longer works (`organiz*` 143 notes, now 14,
+  since "organization" is stored as "organ"), and words that share a stem are
+  one word ("news" 245 notes, now 1,111, since it is also "new"). hybrid's
+  bundled `vimango-sync` has to be built from the same source, or each sync
+  would put the old index back. Test: `TestSearchFindsOtherFormsOfAWord`.
