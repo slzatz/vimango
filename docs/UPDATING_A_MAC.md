@@ -17,12 +17,12 @@ machine:
 Nothing changes in the iOS app. The Macs can be done one at a time, in any
 order.
 
-**Since 2026-12-25, not days apart.** From then on vimango no longer uses
-`task.folder_tid` and `task.context_tid`. New and old builds sync with each
-other, but a Mac left on an old one can fail to pull some notes
-([SYNC_ISSUES.md](../SYNC_ISSUES.md), 9; it recovers once updated). There is
-also one step on the server, **after every Mac is updated**: see "Once, when
-every Mac is done" below.
+**A build from before 2026-12-25 can no longer sync.** `task.folder_tid` and
+`task.context_tid` were dropped from the server that day (see "The server:
+done 2026-12-25" below), and an older `vimango-sync` names them: every sync
+fails with `column "context_tid" does not exist`, and changes nothing. Notes
+edited on such a Mac wait there, and go up at the first sync after it is
+updated.
 
 Allow about fifteen minutes, most of it compiling. Run every command from the
 directory shown; vimango finds `config.json` and the database relative to
@@ -381,30 +381,39 @@ again.
 
 ---
 
-## Once, when every Mac is done
+## The server: done 2026-12-25
 
-Not per machine, and only when **every** Mac has steps 4 and 6 from
-2026-12-25 or later. It drops the two columns from the server; a
-`vimango-sync` from before then fails at every sync afterwards (it changes
-nothing). A Mac need not have had its table rebuilt.
+Nothing to do here; it was once for the server and not per machine.
+`task.folder_tid` and `task.context_tid` were dropped with
+`schema/drop-container-tids.sql`, after every Mac was updated and a backup was
+taken. A Mac need not have had its own table rebuilt (step 5). It is needed
+again only if a dump from before then is restored, and then only to tidy up
+([BACKUP_RESTORE.md](../BACKUP_RESTORE.md)).
 
-1. Back the server up: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md), "Back up".
-2. Check that nothing else on the server uses the columns. This should print
-   nothing:
+**Before any later change to the server's tables: vimango and the iOS app are
+not the only programs that use them.** The notes connector
+([vimango_mcp_remote](https://github.com/slzatz/vimango_mcp_remote)) has SQL of
+its own, and is installed twice: as a service on the database server, where
+its files are a copy and not a git checkout, and as `vimango-cli` on the Mac
+mini, where the agent there uses it. It named both columns, and would have
+stopped working had they been dropped first. So:
+
+1. Ask the database what depends on a column. This finds views and functions,
+   and prints nothing if there are none:
 
    ```bash
    psql -At -c "SELECT DISTINCT c.relname FROM pg_depend d
      JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class c ON c.oid = r.ev_class
      JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
-     WHERE d.refobjid = 'task'::regclass AND a.attname IN ('folder_tid', 'context_tid');
-     SELECT proname FROM pg_proc WHERE prosrc ~ 'folder_tid|context_tid'
+     WHERE d.refobjid = 'task'::regclass AND a.attname IN ('<column>');
+     SELECT proname FROM pg_proc WHERE prosrc ~ '<column>'
        AND pronamespace = 'public'::regnamespace;"
    ```
 
-   That finds views and functions. A program of its own that queries the
-   server it cannot find.
-3. `psql -f schema/drop-container-tids.sql`, from `~/vimango`.
-4. Sync a Mac. It should finish without an error.
+2. It cannot see programs. Search the connector for the column, and the home
+   folders of the server and the Mac mini.
+3. Update both copies of the connector first, with code that works before and
+   after the change; then back up, and change the server.
 
 ---
 
