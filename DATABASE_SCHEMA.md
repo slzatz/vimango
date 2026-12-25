@@ -18,8 +18,6 @@ CREATE TABLE task (
     tid INTEGER,
     star BOOLEAN DEFAULT FALSE,
     title TEXT NOT NULL,
-    folder_tid INTEGER DEFAULT 1,
-    context_tid INTEGER DEFAULT 1,
     folder_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000002',
     context_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
     note TEXT,
@@ -43,14 +41,15 @@ CREATE INDEX task_taskwarrior_uuid_idx ON task (taskwarrior_uuid)
 
 This is `Schema` in `internal/localdb/create.go`. Older databases get `server_modified`,
 `taskwarrior_uuid` and the index added by `ensureSyncColumns` in
-`internal/sync` on their first sync.
+`internal/sync` on their first sync. Databases from before the uuids also have `folder_tid` and
+`context_tid`, with foreign keys on them, until `vimango --migrate` rebuilds the table; nothing
+reads or writes them (see "Migrations" in `CLAUDE.md`).
 
 **Columns:**
 - `id` - Internal auto-increment primary key
 - `tid` - Task ID used for synchronization (**UNIQUE** constraint); NULL until the row first reaches the server
 - `star` - Boolean flag for starred/favorite items
 - `title` - Note/task title (required)
-- `folder_tid`, `context_tid` - Deprecated server ids of the folder and context; the uuids are authoritative
 - `folder_uuid`, `context_uuid` - The folder and context (default to the "none" containers)
 - `note` - Main content of the note (markdown text)
 - `archived` - Boolean flag for archived items
@@ -268,7 +267,7 @@ Both context and folder have default entries with tid=1 titled "none":
 - context (tid=1, title="none")
 - folder (tid=1, title="none")
 
-These serve as default containers when no specific context or folder is assigned (see task.context_tid and task.folder_tid defaults).
+These serve as default containers when no specific context or folder is assigned (see the defaults of task.context_uuid and task.folder_uuid).
 
 ## Schema Initialization
 
@@ -276,6 +275,7 @@ The schemas in code:
 - `internal/localdb/create.go` (`Schema`, `Create`) - what `vimango --init` creates
 - `internal/localdb` - what every start then ensures: write-ahead-log mode, and the `task_fts` index with its triggers
 - `schema/postgres.sql` - the PostgreSQL server schema; the sync integration tests build their databases from it
+- `schema/drop-container-tids.sql` - run once on a server made before 2026-12-25: drops `task.folder_tid` and `task.context_tid`
 
 ## Build Requirements
 

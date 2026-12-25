@@ -14,8 +14,15 @@ machine:
 | the local database | `~/vimango/vimango.db` | each machine has its own file; sync carries notes, not the file, so each machine converts its own |
 | vimango_hybrid | `~/vimango_hybrid`, branch `dev` | it searches the new index, and bundles a `vimango-sync` built from `~/vimango` |
 
-Nothing changes on the PostgreSQL server or in the iOS app. The Macs can be
-done one at a time, in any order, days apart.
+Nothing changes in the iOS app. The Macs can be done one at a time, in any
+order.
+
+**Since 2026-12-25, not days apart.** From then on vimango no longer uses
+`task.folder_tid` and `task.context_tid`. New and old builds sync with each
+other, but a Mac left on an old one can fail to pull some notes
+([SYNC_ISSUES.md](../SYNC_ISSUES.md), 9; it recovers once updated). There is
+also one step on the server, **after every Mac is updated**: see "Once, when
+every Mac is done" below.
 
 Allow about fifteen minutes, most of it compiling. Run every command from the
 directory shown; vimango finds `config.json` and the database relative to
@@ -279,9 +286,22 @@ If `--migrate` prints `Error:` instead, another program still has the
 database open (step 0). Nothing is left half-done; quit it and run
 `--migrate` again.
 
-This step is optional in one sense: any start of the new vimango or
-`vimango-sync` does the same conversion without saying so. Running it by hand
-shows that it happened.
+Any start of the new vimango or `vimango-sync` does that conversion without
+saying so. **The next one only `--migrate` does** (since 2026-12-25): a
+database from before the uuids has its `task` table made again without
+`folder_tid` and `context_tid`, and prints first:
+
+```
+vimango.db: copied to vimango.db.before-rebuild-20261225-050028.bak
+vimango.db: notes: made the task table again without folder_tid and context_tid, all 6063 notes the same
+vimango.db: notes: 2 in a context or folder that does not exist are in "none" now
+```
+
+The last line is there only if there are such notes. **Everything else must be
+quit** (step 0), and **step 6 must follow before the next sync**: a hybrid from
+before 2026-12-25 cannot sync a rebuilt database (it says `no such column:
+context_tid`, and changes nothing). If it stops at a column it does not know,
+nothing was changed, and sync works without the rebuild.
 
 ---
 
@@ -361,6 +381,33 @@ again.
 
 ---
 
+## Once, when every Mac is done
+
+Not per machine, and only when **every** Mac has steps 4 and 6 from
+2026-12-25 or later. It drops the two columns from the server; a
+`vimango-sync` from before then fails at every sync afterwards (it changes
+nothing). A Mac need not have had its table rebuilt.
+
+1. Back the server up: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md), "Back up".
+2. Check that nothing else on the server uses the columns. This should print
+   nothing:
+
+   ```bash
+   psql -At -c "SELECT DISTINCT c.relname FROM pg_depend d
+     JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class c ON c.oid = r.ev_class
+     JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+     WHERE d.refobjid = 'task'::regclass AND a.attname IN ('folder_tid', 'context_tid');
+     SELECT proname FROM pg_proc WHERE prosrc ~ 'folder_tid|context_tid'
+       AND pronamespace = 'public'::regnamespace;"
+   ```
+
+   That finds views and functions. A program of its own that queries the
+   server it cannot find.
+3. `psql -f schema/drop-container-tids.sql`, from `~/vimango`.
+4. Sync a Mac. It should finish without an error.
+
+---
+
 ## Afterwards
 
 **Copying or backing up the database.** Recent changes now live in
@@ -388,7 +435,13 @@ ls fts5_vimango.db* webview_worker .venv go.work* 2>/dev/null
   checking is libvim's own now, and nothing else of vimango's uses it
   (`brew uses --installed hunspell` shows whether anything does)
 
-**Going back**, if something is badly wrong: check out the previous commits
+**Going back after the `task` table was rebuilt** needs the database put back
+too, since an older `vimango-sync` cannot sync the rebuilt one: with everything
+quit, `rm -f vimango.db-wal vimango.db-shm`, then `cp` the
+`vimango.db.before-rebuild-….bak` over `vimango.db`. What was changed since and
+not synced is lost.
+
+**Going back** otherwise, if something is badly wrong: check out the previous commits
 in `~/vimango` and `~/vimango_hybrid` and rebuild both. The converted database
 should not have to be undone for that: write-ahead logging is something any
 SQLite program handles, and the extra index table is one older builds never
@@ -411,7 +464,7 @@ git switch dev && git pull --ff-only
 rm -f go.work go.work.sum
 ./scripts/build-libvim.sh --clean          # must end: libvim 5838803e9 or later
 CGO_ENABLED=1 go build --tags=fts5
-./vimango --migrate                        # two lines; a second run: already up to date
+./vimango --migrate                        # says what it did; a second run: already up to date
 cd ~/vimango_hybrid
 git switch dev && git pull --ff-only
 ./scripts/run.sh                           # ends by naming marp, markmap or d2 if missing

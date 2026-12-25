@@ -178,9 +178,7 @@ func (s *Store) Add(title string, star bool, contextUUID, folderUUID string) (id
 // through as NULL.
 //
 // Deliberately not copied: tid (NULL is what makes the next sync insert a
-// server row and assign one), folder_tid/context_tid (left at their column
-// defaults, as Add does -- sync re-derives them from the uuids),
-// archived/deleted, and the keywords of old notes (task_keyword keys off tid,
+// server row and assign one), archived/deleted, and the keywords of old notes (task_keyword keys off tid,
 // which the new row does not have yet). modified takes its CURRENT_TIMESTAMP default, which is
 // what makes the copy a sync candidate.
 func (s *Store) Copy(id int) (newID int, err error) {

@@ -54,8 +54,6 @@ CREATE TABLE task (
     tid serial PRIMARY KEY,
     star boolean DEFAULT FALSE,
     title character varying(255) NOT NULL,
-    folder_tid integer DEFAULT 1,
-    context_tid integer DEFAULT 1,
     folder_uuid TEXT DEFAULT '00000000-0000-0000-0000-000000000002',
     context_uuid TEXT DEFAULT '00000000-0000-0000-0000-000000000001',
     note text,
@@ -88,12 +86,6 @@ CREATE TABLE task_keyword (
 -- ============================================================================
 -- Foreign Key Constraints
 -- ============================================================================
-
-ALTER TABLE task
-    ADD CONSTRAINT task_context_tid_fkey FOREIGN KEY (context_tid) REFERENCES context(tid);
-
-ALTER TABLE task
-    ADD CONSTRAINT task_folder_tid_fkey FOREIGN KEY (folder_tid) REFERENCES folder(tid);
 
 ALTER TABLE task_keyword
     ADD CONSTRAINT task_keyword_keyword_tid_fkey FOREIGN KEY (keyword_tid) REFERENCES keyword(tid);

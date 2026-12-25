@@ -2453,3 +2453,21 @@ repositories:
   one word ("news" 245 notes, now 1,111, since it is also "new"). hybrid's
   bundled `vimango-sync` has to be built from the same source, or each sync
   would put the old index back. Test: `TestSearchFindsOtherFormsOfAWord`.
+
+## 2026-12-25
+
+- **`task.folder_tid` and `context_tid` are out of use.** Steve asked, looking
+  at a diagram of the tables, whether they should go. A note's containers have
+  been its uuids since 2025-12, and on this Mac the tids disagreed with them on
+  327 notes (context) and 96 (folder). Sync still copied them both ways, which
+  turned out to be a live fault and not only clutter: SYNC_ISSUES.md, 9. Now it
+  names them nowhere, `vimango --migrate` rebuilds an old `task` table without
+  them (not `Migrate`: it writes every note again), and
+  `schema/drop-container-tids.sql` takes them off the server, to be run when
+  every Mac is updated. The `tid` of a context or folder stays: sync matches
+  by it. Tried on a copy of the database, with a Postgres of its own holding
+  the same 6,061 notes: old and new builds syncing together, the rebuild
+  (0.7 s, every note the same but two whose context had no row, now in
+  "none"), the drop (63 ms), a new client pulling everything, and an old build
+  after each, which stops with an error and changes nothing. Not tried: the
+  real server, and VimNotes itself, whose code names neither column.

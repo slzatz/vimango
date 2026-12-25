@@ -170,6 +170,10 @@ SQL
 **4. Spot-check:** `psql -c 'SELECT count(*) FROM task'` should match the
 dump's `task` row count.
 
+**A dump from before `schema/drop-container-tids.sql` was run brings
+`task.folder_tid` and `task.context_tid` back.** Nothing minds: sync does not
+name them. Run the file again when convenient.
+
 ## After a restore: the clients
 
 Each client keeps its own copy and its own sync watermark. A restore rolls the

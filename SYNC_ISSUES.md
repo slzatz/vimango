@@ -181,6 +181,27 @@ error on one side. Because of issue 2 the error is not retried.
 **Fix:** match by uuid first. On a title clash, adopt the server's uuid and
 re-point local rows to it.
 
+## 9. A stale `context_tid` on the server stops a pull
+
+**Fixed 2026-12-25:** sync no longer names `task.context_tid` or `folder_tid`, on either side. Test: `TestPullOfANoteMovedByUUIDOutOfADeletedContext`.
+
+Found when removing the columns was tried on a copy. A note names its context
+by uuid, and VimNotes writes the uuid alone, so the server's `context_tid` for
+a note it moved still names the old context. Then:
+
+1. VimNotes moves a note from context A to B.
+2. A is deleted on a Mac, and its row leaves that Mac's database.
+3. The note is edited again anywhere.
+
+A Mac whose `task` table is from before the uuids has a foreign key on
+`context_tid`. The pull wrote the server's stale value there, for a context
+with no row: `FOREIGN KEY constraint failed`, the watermark not advanced, and
+the same at every later sync. Nothing was deleted; that Mac kept the old text.
+Folders alike. A build from 2026-12-25 on pulls the note at its next sync.
+
+**While builds are mixed it is likelier on the old ones**, since the new build
+does not write the tids either. Update the machines close together.
+
 ## Data finding (server, not code)
 
 **Client side handled 2026-10-06:** sync now files a task whose container uuid has no row under "none", on push and on pull, instead of failing. The server rows still need the cleanup below.

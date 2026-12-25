@@ -14,6 +14,36 @@ const (
 	DefaultFolderUUID  = "00000000-0000-0000-0000-000000000002"
 )
 
+// taskColumns is the task table, less its name: RebuildTask makes the same
+// table under another name first.
+const taskColumns = `(
+	id INTEGER NOT NULL,
+	tid INTEGER,
+	star BOOLEAN DEFAULT FALSE,
+	title TEXT NOT NULL,
+	folder_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000002',
+	context_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
+	note TEXT,
+	archived BOOLEAN DEFAULT FALSE,
+	deleted BOOLEAN DEFAULT FALSE,
+	added TEXT NOT NULL,
+	modified TEXT DEFAULT CURRENT_TIMESTAMP,
+	server_modified TEXT, -- the server's modified as last seen; see internal/sync
+	taskwarrior_uuid TEXT, -- linked Taskwarrior task; see docs/taskwarrior-link-column.md
+	PRIMARY KEY (id),
+	FOREIGN KEY(folder_uuid) REFERENCES folder (uuid),
+	FOREIGN KEY(context_uuid) REFERENCES context (uuid),
+	UNIQUE (tid),
+	CHECK (star IN (0, 1)),
+	CHECK (archived IN (0, 1)),
+	CHECK (deleted IN (0, 1))
+);
+`
+
+const taskIndex = `CREATE INDEX task_taskwarrior_uuid_idx ON task (taskwarrior_uuid)
+	WHERE taskwarrior_uuid IS NOT NULL AND deleted = false;
+`
+
 // Schema is a new vimango.db: the tables as `vimango --init` creates them.
 // The search index and its triggers are not here; Migrate adds them, as it
 // does for a database of any age.
@@ -63,33 +93,7 @@ CREATE TABLE keyword (
 	CHECK (star IN (0, 1)),
 	CHECK (deleted IN (0, 1))
 );
-CREATE TABLE task (
-	id INTEGER NOT NULL,
-	tid INTEGER,
-	star BOOLEAN DEFAULT FALSE,
-	title TEXT NOT NULL,
-	folder_tid INTEGER DEFAULT 1,
-	context_tid INTEGER DEFAULT 1,
-	folder_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000002',
-	context_uuid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
-	note TEXT,
-	archived BOOLEAN DEFAULT FALSE,
-	deleted BOOLEAN DEFAULT FALSE,
-	added TEXT NOT NULL,
-	modified TEXT DEFAULT CURRENT_TIMESTAMP,
-	server_modified TEXT, -- the server's modified as last seen; see internal/sync
-	taskwarrior_uuid TEXT, -- linked Taskwarrior task; see docs/taskwarrior-link-column.md
-	PRIMARY KEY (id),
-	FOREIGN KEY(folder_uuid) REFERENCES folder (uuid),
-	FOREIGN KEY(context_uuid) REFERENCES context (uuid),
-	UNIQUE (tid),
-	CHECK (star IN (0, 1)),
-	CHECK (archived IN (0, 1)),
-	CHECK (deleted IN (0, 1))
-);
-CREATE INDEX task_taskwarrior_uuid_idx ON task (taskwarrior_uuid)
-	WHERE taskwarrior_uuid IS NOT NULL AND deleted = false;
-CREATE TABLE sync (
+CREATE TABLE task ` + taskColumns + taskIndex + `CREATE TABLE sync (
 	id INTEGER NOT NULL,
 	machine TEXT NOT NULL,
 	timestamp TEXT DEFAULT CURRENT_TIMESTAMP,

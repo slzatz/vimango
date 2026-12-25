@@ -21,7 +21,7 @@ import (
 const (
 	DefaultContainerID = 1 // Represents "none" for context/folder
 	// Sentinel uuids of the "none" context/folder rows (tid 1). Task rows
-	// reference containers by uuid; the deprecated *_tid columns go stale.
+	// reference containers by uuid.
 	DefaultContextUUID = "00000000-0000-0000-0000-000000000001"
 	DefaultFolderUUID  = "00000000-0000-0000-0000-000000000002"
 )
@@ -90,8 +90,6 @@ type newEntry struct {
 	id           int
 	tid          int
 	title        string
-	folder_tid   int
-	context_tid  int
 	folder_uuid  string
 	context_uuid string
 	star         bool
@@ -256,14 +254,14 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 	// added as SQLite's format, the one every local writer uses: scanned
 	// as a time, database/sql would turn it into RFC 3339 ("…T…Z", with a
 	// variable fraction), and ORDER BY added compares the text.
-	rows, err := s.PG.Query("SELECT tid, title, star, note, modified::text, to_char(added, 'YYYY-MM-DD HH24:MI:SS'), archived, context_tid, folder_tid, context_uuid, folder_uuid, taskwarrior_uuid FROM task WHERE modified > $1 AND deleted = $2 ORDER BY tid;", serverTime, false)
+	rows, err := s.PG.Query("SELECT tid, title, star, note, modified::text, to_char(added, 'YYYY-MM-DD HH24:MI:SS'), archived, context_uuid, folder_uuid, taskwarrior_uuid FROM task WHERE modified > $1 AND deleted = $2 ORDER BY tid;", serverTime, false)
 	if err != nil {
 		return nil, fmt.Errorf("Error in SELECT for server_updated_entries: %v", err)
 	}
 	for rows.Next() {
 		var e newEntry
 		var contextUUID, folderUUID sql.NullString
-		if err = rows.Scan(&e.tid, &e.title, &e.star, &e.note, &e.modified, &e.added, &e.archived, &e.context_tid, &e.folder_tid, &contextUUID, &folderUUID, &e.taskwarriorUUID); err != nil {
+		if err = rows.Scan(&e.tid, &e.title, &e.star, &e.note, &e.modified, &e.added, &e.archived, &contextUUID, &folderUUID, &e.taskwarriorUUID); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("Error scanning server_updated_entries: %v", err)
 		}
@@ -320,23 +318,18 @@ func (s *Syncer) fetchAllChanges(serverTime, clientTime string, lg io.Writer) (*
 	}
 
 	// Fetch client entries
-	rows, err = s.MainDB.Query("SELECT id, tid, title, star, note, modified, added, archived, context_tid, folder_tid, context_uuid, folder_uuid, server_modified, taskwarrior_uuid FROM task WHERE substr(modified, 1, 19)  > ? AND deleted = ?;", clientTime, false)
+	rows, err = s.MainDB.Query("SELECT id, tid, title, star, note, modified, added, archived, context_uuid, folder_uuid, server_modified, taskwarrior_uuid FROM task WHERE substr(modified, 1, 19)  > ? AND deleted = ?;", clientTime, false)
 	if err != nil {
 		return nil, fmt.Errorf("Error in SELECT for client_updated_entries: %v", err)
 	}
 	for rows.Next() {
 		var e newEntry
-		// context_tid/folder_tid are deprecated and NULL on databases whose
-		// schema has no DEFAULT for them; the uuids are authoritative and
-		// syncEntriesToServer resolves a tid < 1 from them.
-		var tid, contextTid, folderTid sql.NullInt64
-		if err = rows.Scan(&e.id, &tid, &e.title, &e.star, &e.note, &e.modified, &e.added, &e.archived, &contextTid, &folderTid, &e.context_uuid, &e.folder_uuid, &e.serverModified, &e.taskwarriorUUID); err != nil {
+		var tid sql.NullInt64
+		if err = rows.Scan(&e.id, &tid, &e.title, &e.star, &e.note, &e.modified, &e.added, &e.archived, &e.context_uuid, &e.folder_uuid, &e.serverModified, &e.taskwarriorUUID); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("Error scanning client_updated_entries: %v", err)
 		}
 		e.tid = int(tid.Int64)
-		e.context_tid = int(contextTid.Int64)
-		e.folder_tid = int(folderTid.Int64)
 		changes.clientUpdatedEntries = append(changes.clientUpdatedEntries, e)
 	}
 	rows.Close()
@@ -487,7 +480,7 @@ func (changes *syncChanges) reportChanges(lg io.Writer) int {
 		fmt.Fprintf(lg, "- Updated `Entries`: %d\n", len(changes.serverUpdatedEntries))
 		if len(changes.serverUpdatedEntries) < 100 {
 			for _, e := range changes.serverUpdatedEntries {
-				fmt.Fprintf(lg, "    - tid: %d star: %t *%q* folder_tid: %d context_tid: %d  modified: %v\n", e.tid, e.star, truncate(e.title, 15), e.context_tid, e.folder_tid, tc(e.modified, 19, false))
+				fmt.Fprintf(lg, "    - tid: %d star: %t *%q* modified: %v\n", e.tid, e.star, truncate(e.title, 15), tc(e.modified, 19, false))
 			}
 		}
 	} else {
@@ -547,7 +540,7 @@ func (changes *syncChanges) reportChanges(lg io.Writer) int {
 		totalChanges += len(changes.clientUpdatedEntries)
 		fmt.Fprintf(lg, "- Updated `Entries`: %d\n", len(changes.clientUpdatedEntries))
 		for _, e := range changes.clientUpdatedEntries {
-			fmt.Fprintf(lg, "    - id: %d tid: %d star: %t *%q* context_tid: %d folder_tid: %d  modified: %v\n", e.id, e.tid, e.star, truncate(e.title, 15), e.context_tid, e.folder_tid, tc(e.modified, 19, false))
+			fmt.Fprintf(lg, "    - id: %d tid: %d star: %t *%q* modified: %v\n", e.id, e.tid, e.star, truncate(e.title, 15), tc(e.modified, 19, false))
 		}
 	} else {
 		fmt.Fprint(lg, "- No `Entries` updated.\n")
@@ -1133,11 +1126,11 @@ func (s *Syncer) applyServerEntry(e newEntry, r *run, lg io.Writer) (bool, error
 	// it on every run. Show it under "none" instead.
 	if e.context_uuid == "" || !s.containerExists(containerTypeContext, e.context_uuid) {
 		fmt.Fprintf(lg, "Server entry tid %d references missing context %q; filing it under 'none' locally\n", e.tid, e.context_uuid)
-		e.context_uuid, e.context_tid = DefaultContextUUID, DefaultContainerID
+		e.context_uuid = DefaultContextUUID
 	}
 	if e.folder_uuid == "" || !s.containerExists(containerTypeFolder, e.folder_uuid) {
 		fmt.Fprintf(lg, "Server entry tid %d references missing folder %q; filing it under 'none' locally\n", e.tid, e.folder_uuid)
-		e.folder_uuid, e.folder_tid = DefaultFolderUUID, DefaultContainerID
+		e.folder_uuid = DefaultFolderUUID
 	}
 
 	// Retried when the local row changes between reading and writing it —
@@ -1149,9 +1142,9 @@ func (s *Syncer) applyServerEntry(e newEntry, r *run, lg io.Writer) (bool, error
 		}
 
 		if t == nil {
-			_, err = s.MainDB.Exec("INSERT INTO task (tid, title, star, added, archived, context_tid, folder_tid, context_uuid, folder_uuid, "+
-				"note, taskwarrior_uuid, modified, server_modified, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false);",
-				e.tid, e.title, e.star, e.added, e.archived, e.context_tid, e.folder_tid, e.context_uuid, e.folder_uuid,
+			_, err = s.MainDB.Exec("INSERT INTO task (tid, title, star, added, archived, context_uuid, folder_uuid, "+
+				"note, taskwarrior_uuid, modified, server_modified, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false);",
+				e.tid, e.title, e.star, e.added, e.archived, e.context_uuid, e.folder_uuid,
 				e.note, e.taskwarriorUUID, r.nextClient, e.modified)
 			if err != nil {
 				return false, err
@@ -1184,10 +1177,10 @@ func (s *Syncer) applyServerEntry(e newEntry, r *run, lg io.Writer) (bool, error
 					return false, err
 				}
 			}
-			res, err := tx.Exec("UPDATE task SET title=?, star=?, archived=?, context_tid=?, folder_tid=?, context_uuid=?, folder_uuid=?, "+
+			res, err := tx.Exec("UPDATE task SET title=?, star=?, archived=?, context_uuid=?, folder_uuid=?, "+
 				"note=?, taskwarrior_uuid=COALESCE(?, taskwarrior_uuid), deleted=false, modified=?, server_modified=? "+
 				"WHERE id=? AND modified IS ?;",
-				e.title, e.star, e.archived, e.context_tid, e.folder_tid, e.context_uuid, e.folder_uuid,
+				e.title, e.star, e.archived, e.context_uuid, e.folder_uuid,
 				e.note, e.taskwarriorUUID, stamp, e.modified, t.id, t.modified)
 			if err != nil {
 				return false, err
@@ -1274,16 +1267,16 @@ func (s *Syncer) containerTid(ct containerType, uuid string) (int, error) {
 
 // repointToNone moves a local task off a container uuid that has no row
 // (SYNC_ISSUES.md, "Data finding") onto the "none" container.
-func (s *Syncer) repointToNone(ct containerType, e newEntry, lg io.Writer) (string, int, error) {
+func (s *Syncer) repointToNone(ct containerType, e newEntry, lg io.Writer) (string, error) {
 	field, uuid, none := "context_uuid", e.context_uuid, DefaultContextUUID
 	if ct == containerTypeFolder {
 		field, uuid, none = "folder_uuid", e.folder_uuid, DefaultFolderUUID
 	}
 	if _, err := s.MainDB.Exec(fmt.Sprintf("UPDATE task SET %s=? WHERE id=?;", field), none, e.id); err != nil {
-		return "", 0, fmt.Errorf("moving local entry off missing %s %s: %v", ct, uuid, err)
+		return "", fmt.Errorf("moving local entry off missing %s %s: %v", ct, uuid, err)
 	}
 	fmt.Fprintf(lg, "Entry %q (id %d) referenced %s %s, which does not exist; moved it to 'none'\n", truncate(e.title, 15), e.id, ct, uuid)
-	return none, DefaultContainerID, nil
+	return none, nil
 }
 
 // pushEntry sends one entry to the server. deferred means the server had
@@ -1302,16 +1295,18 @@ func (s *Syncer) pushEntry(e newEntry, r *run, lg io.Writer) (deferred bool, err
 	if u, ok := r.remap[containerTypeFolder][e.folder_uuid]; ok {
 		e.folder_uuid = u
 	}
-	contextTid, err := s.containerTid(containerTypeContext, e.context_uuid)
+	// The server's row will name its containers by uuid alone, so they have
+	// to be there first: containerTid says whether they are.
+	_, err = s.containerTid(containerTypeContext, e.context_uuid)
 	if err == errNoContainer {
-		e.context_uuid, contextTid, err = s.repointToNone(containerTypeContext, e, lg)
+		e.context_uuid, err = s.repointToNone(containerTypeContext, e, lg)
 	}
 	if err != nil {
 		return false, err
 	}
-	folderTid, err := s.containerTid(containerTypeFolder, e.folder_uuid)
+	_, err = s.containerTid(containerTypeFolder, e.folder_uuid)
 	if err == errNoContainer {
-		e.folder_uuid, folderTid, err = s.repointToNone(containerTypeFolder, e, lg)
+		e.folder_uuid, err = s.repointToNone(containerTypeFolder, e, lg)
 	}
 	if err != nil {
 		return false, err
@@ -1320,9 +1315,9 @@ func (s *Syncer) pushEntry(e newEntry, r *run, lg io.Writer) (deferred bool, err
 	var tid int
 	var serverModified string
 	if e.tid < 1 {
-		err := s.PG.QueryRow("INSERT INTO task (title, star, added, archived, context_tid, folder_tid, context_uuid, folder_uuid, note, taskwarrior_uuid, modified, deleted) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), false) RETURNING tid, modified::text",
-			e.title, e.star, e.added, e.archived, contextTid, folderTid, e.context_uuid, e.folder_uuid, e.note, e.taskwarriorUUID).Scan(&tid, &serverModified)
+		err := s.PG.QueryRow("INSERT INTO task (title, star, added, archived, context_uuid, folder_uuid, note, taskwarrior_uuid, modified, deleted) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), false) RETURNING tid, modified::text",
+			e.title, e.star, e.added, e.archived, e.context_uuid, e.folder_uuid, e.note, e.taskwarriorUUID).Scan(&tid, &serverModified)
 		if err != nil {
 			return false, fmt.Errorf("inserting server entry: %v", err)
 		}
@@ -1343,12 +1338,12 @@ func (s *Syncer) pushEntry(e newEntry, r *run, lg io.Writer) (deferred bool, err
 		// The link is COALESCEd, not just guarded: a machine that pulled a
 		// linked row while still running a build without the column holds
 		// a matching server_modified but no link.
-		err := s.PG.QueryRow("UPDATE task SET title=$1, star=$2, context_tid=$3, folder_tid=$4, context_uuid=$5, folder_uuid=$6, "+
-			"note=$7, archived=$8, taskwarrior_uuid=COALESCE($12, taskwarrior_uuid), modified=now() WHERE tid=$9 AND deleted=false AND "+
-			"(COALESCE(modified, '1970-01-01') = $10::timestamp OR "+
-			"($10::timestamp IS NULL AND COALESCE(modified, '1970-01-01') <= $11::timestamp)) "+
+		err := s.PG.QueryRow("UPDATE task SET title=$1, star=$2, context_uuid=$3, folder_uuid=$4, "+
+			"note=$5, archived=$6, taskwarrior_uuid=COALESCE($10, taskwarrior_uuid), modified=now() WHERE tid=$7 AND deleted=false AND "+
+			"(COALESCE(modified, '1970-01-01') = $8::timestamp OR "+
+			"($8::timestamp IS NULL AND COALESCE(modified, '1970-01-01') <= $9::timestamp)) "+
 			"RETURNING modified::text;",
-			e.title, e.star, contextTid, folderTid, e.context_uuid, e.folder_uuid, e.note, e.archived, e.tid,
+			e.title, e.star, e.context_uuid, e.folder_uuid, e.note, e.archived, e.tid,
 			e.serverModified, r.prevServer, e.taskwarriorUUID).Scan(&serverModified)
 		if err == sql.ErrNoRows {
 			return true, nil
@@ -1487,7 +1482,7 @@ func (s *Syncer) pushDelete(e entry, r *run, lg io.Writer) (deferred bool, err e
 }
 
 // deleteContainerFromBoth deletes a container from both server and client, updating task references
-func (s *Syncer) deleteContainerFromBoth(ct containerType, c container, isServerDeleted bool, taskField string, lg io.Writer) error {
+func (s *Syncer) deleteContainerFromBoth(ct containerType, c container, isServerDeleted bool, lg io.Writer) error {
 	uuidField := "context_uuid"
 	defaultUUID := DefaultContextUUID
 	if ct == containerTypeFolder {
@@ -1502,59 +1497,45 @@ func (s *Syncer) deleteContainerFromBoth(ct containerType, c container, isServer
 		return nil
 	}
 
-	// Move the container's tasks to "none" (tid 1) on server and client.
-	// Membership is matched by uuid — the authoritative reference; the
-	// deprecated *_tid columns go stale (uuid-based reassignments never
-	// update them) and would both miss and over-match. Both columns are
-	// reset so the tid side can't dangle either. Containers predating the
-	// uuid migration fall back to tid matching.
-	match := uuidField
-	var matchArg interface{} = c.uuid
+	// Move the container's tasks to "none" on server and client. A task
+	// names its containers by uuid and nothing else.
 	if c.uuid == "" {
-		match = taskField
-		matchArg = c.tid
+		return fmt.Errorf("%s %q (tid %d) has no uuid", ct, c.title, c.tid)
 	}
-	query := fmt.Sprintf("UPDATE task SET %s=%d, %s='%s', modified=now() WHERE %s=$1;",
-		taskField, DefaultContainerID, uuidField, defaultUUID, match)
-	res, err := s.PG.Exec(query, matchArg)
+	res, err := s.PG.Exec(fmt.Sprintf("UPDATE task SET %[1]s=$1, modified=now() WHERE %[1]s=$2;", uuidField), defaultUUID, c.uuid)
 	if err != nil {
-		return fmt.Errorf("changing server entry %s for a deleted %s: %v", taskField, ct, err)
-	} else {
-		rowsAffected, _ := res.RowsAffected()
-		fmt.Fprintf(lg, "The number of server entries that were changed to 'none': **%d**\n", rowsAffected)
+		return fmt.Errorf("changing server entries of a deleted %s: %v", ct, err)
 	}
+	rowsAffected, _ := res.RowsAffected()
+	fmt.Fprintf(lg, "The number of server entries that were changed to 'none': **%d**\n", rowsAffected)
 
-	query = fmt.Sprintf("UPDATE task SET %s=%d, %s='%s', modified=datetime('now') WHERE %s=?;",
-		taskField, DefaultContainerID, uuidField, defaultUUID, match)
-	res, err = s.MainDB.Exec(query, matchArg)
+	res, err = s.MainDB.Exec(fmt.Sprintf("UPDATE task SET %[1]s=?, modified=datetime('now') WHERE %[1]s=?;", uuidField), defaultUUID, c.uuid)
 	if err != nil {
-		return fmt.Errorf("changing client entry %s for a deleted %s: %v", taskField, ct, err)
-	} else {
-		rowsAffected, _ := res.RowsAffected()
-		fmt.Fprintf(lg, "The number of client entries that were changed to 'none': **%d**\n", rowsAffected)
+		return fmt.Errorf("changing client entries of a deleted %s: %v", ct, err)
 	}
+	rowsAffected, _ = res.RowsAffected()
+	fmt.Fprintf(lg, "The number of client entries that were changed to 'none': **%d**\n", rowsAffected)
 
-	// Older client schemas still have a foreign key on the deprecated tid
-	// column (task.context_tid REFERENCES context(tid)), and the uuid match
-	// above skips a task whose stale tid still names this container — one
-	// moved out of it by uuid, which never touched the tid. That row would
-	// fail the DELETE below. Re-derive its tid from its own uuid; modified
-	// is left alone, since the task itself has not changed.
-	if c.tid > 0 {
-		query = fmt.Sprintf("UPDATE task SET %[1]s=(SELECT tid FROM %[2]s WHERE uuid=task.%[3]s) WHERE %[1]s=?;",
-			taskField, ct, uuidField)
-		res, err = s.MainDB.Exec(query, c.tid)
+	// A client database from before the uuids whose task table has not been
+	// rebuilt (localdb.RebuildTask, `vimango --migrate`) still has the old
+	// tid columns, with foreign keys on them. Nothing reads or writes them
+	// now, so any note may hold the tid of this container, whatever it is in,
+	// and would stop the DELETE below. Goes when every machine is rebuilt.
+	if old := string(ct) + "_tid"; c.tid > 0 {
+		has, err := s.hasColumn("task", old)
 		if err != nil {
-			return fmt.Errorf("clearing stale client entry %s references to a deleted %s: %v", taskField, ct, err)
+			return err
 		}
-		if rowsAffected, _ := res.RowsAffected(); rowsAffected > 0 {
-			fmt.Fprintf(lg, "Re-derived a stale %s from %s for %d client entries\n", taskField, uuidField, rowsAffected)
+		if has {
+			if _, err = s.MainDB.Exec(fmt.Sprintf("UPDATE task SET %[1]s=%[2]d WHERE %[1]s=?;", old, DefaultContainerID), c.tid); err != nil {
+				return fmt.Errorf("clearing the old %s of a deleted %s: %v", old, ct, err)
+			}
 		}
 	}
 
 	if isServerDeleted {
 		// Delete from client only
-		query = fmt.Sprintf("DELETE FROM %s WHERE tid=?", ct)
+		query := fmt.Sprintf("DELETE FROM %s WHERE tid=?", ct)
 		_, err = s.MainDB.Exec(query, c.tid)
 		if err != nil {
 			return fmt.Errorf("deleting local %s %q with tid = %d: %v", ct, c.title, c.tid, err)
@@ -1562,7 +1543,7 @@ func (s *Syncer) deleteContainerFromBoth(ct containerType, c container, isServer
 		fmt.Fprintf(lg, "Deleted client %s %q with tid %d\n", ct, c.title, c.tid)
 	} else {
 		// Mark as deleted on server, delete from client
-		query = fmt.Sprintf("UPDATE %s SET deleted=true, modified=now() WHERE tid=$1", ct)
+		query := fmt.Sprintf("UPDATE %s SET deleted=true, modified=now() WHERE tid=$1", ct)
 		// The local row goes only once the server has the tombstone;
 		// otherwise the delete would never reach the server.
 		_, err = s.PG.Exec(query, c.tid)
@@ -1784,27 +1765,27 @@ func (s *Syncer) Synchronize(reportOnly bool) (log string, err error) {
 	s.deleteClientEntriesFromServer(changes.clientDeletedEntries, r, &lg)
 
 	// Delete containers
-	serverDeleted := func(ct containerType, cs []container, field string) {
+	serverDeleted := func(ct containerType, cs []container) {
 		for _, c := range cs {
-			if derr := s.deleteContainerFromBoth(ct, c, true, field, &lg); derr != nil {
+			if derr := s.deleteContainerFromBoth(ct, c, true, &lg); derr != nil {
 				r.pullFailures++
 				fmt.Fprintf(&lg, "**Error** applying server delete of %s %q: %v\n", ct, c.title, derr)
 			}
 		}
 	}
-	clientDeleted := func(ct containerType, cs []container, field string) {
+	clientDeleted := func(ct containerType, cs []container) {
 		for _, c := range cs {
-			if derr := s.deleteContainerFromBoth(ct, c, false, field, &lg); derr != nil {
+			if derr := s.deleteContainerFromBoth(ct, c, false, &lg); derr != nil {
 				r.pushFailures++
 				fmt.Fprintf(&lg, "**Error** pushing delete of %s %q, will retry next sync: %v\n", ct, c.title, derr)
 				s.touch(string(ct), c.id, r, &lg)
 			}
 		}
 	}
-	serverDeleted(containerTypeContext, changes.serverDeletedContexts, "context_tid")
-	clientDeleted(containerTypeContext, changes.clientDeletedContexts, "context_tid")
-	serverDeleted(containerTypeFolder, changes.serverDeletedFolders, "folder_tid")
-	clientDeleted(containerTypeFolder, changes.clientDeletedFolders, "folder_tid")
+	serverDeleted(containerTypeContext, changes.serverDeletedContexts)
+	clientDeleted(containerTypeContext, changes.clientDeletedContexts)
+	serverDeleted(containerTypeFolder, changes.serverDeletedFolders)
+	clientDeleted(containerTypeFolder, changes.clientDeletedFolders)
 
 	fmt.Fprint(&lg, "\n## Outcome\n")
 	fmt.Fprintf(&lg, "- Conflicts (local version saved as a \"(conflict date)\" note): **%d**\n", r.conflicts)

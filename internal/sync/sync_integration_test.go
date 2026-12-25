@@ -826,9 +826,8 @@ func TestContainerDeleteWithStaleTidReference(t *testing.T) {
 			if side == "server" {
 				stale = b
 			}
-			var oldTid, otherTid int
+			var oldTid int
 			stale.s.MainDB.QueryRow("SELECT tid FROM context WHERE uuid='old-1';").Scan(&oldTid)
-			stale.s.MainDB.QueryRow("SELECT tid FROM context WHERE uuid='other-1';").Scan(&otherTid)
 			stale.exec("UPDATE task SET context_tid=? WHERE title='moved';", oldTid)
 
 			deleter.exec("UPDATE context SET deleted=true, modified=datetime('now') WHERE uuid='old-1';")
@@ -843,11 +842,10 @@ func TestContainerDeleteWithStaleTidReference(t *testing.T) {
 			if n := stale.count(stale.s.MainDB, "SELECT COUNT(*) FROM context WHERE uuid='old-1';"); n != 0 {
 				t.Errorf("the deleted context is still on the client")
 			}
-			var ctxTid int
 			var ctxUUID string
-			stale.s.MainDB.QueryRow("SELECT context_tid, context_uuid FROM task WHERE title='moved';").Scan(&ctxTid, &ctxUUID)
-			if ctxUUID != "other-1" || ctxTid != otherTid {
-				t.Errorf("the note is in context %q (tid %d), want 'other-1' (tid %d)", ctxUUID, ctxTid, otherTid)
+			stale.s.MainDB.QueryRow("SELECT context_uuid FROM task WHERE title='moved';").Scan(&ctxUUID)
+			if ctxUUID != "other-1" {
+				t.Errorf("the note is in context %q, want 'other-1'", ctxUUID)
 			}
 			var deleted bool
 			pg.QueryRow("SELECT deleted FROM context WHERE uuid='old-1';").Scan(&deleted)
@@ -858,6 +856,38 @@ func TestContainerDeleteWithStaleTidReference(t *testing.T) {
 				t.Errorf("a later sync still fails:\n%s", log)
 			}
 		})
+	}
+}
+
+// A server that still has the old tid columns holds a stale one for a note
+// VimNotes moved, since VimNotes writes the uuid alone. Once that context is
+// deleted, a client whose table has the old foreign keys was refused the
+// note at its next edit, and at every sync after that.
+func TestPullOfANoteMovedByUUIDOutOfADeletedContext(t *testing.T) {
+	pg := newServer(t)
+	server := func(query string) {
+		t.Helper()
+		if _, err := pg.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	server("ALTER TABLE task ADD COLUMN folder_tid integer DEFAULT 1 REFERENCES folder(tid), ADD COLUMN context_tid integer DEFAULT 1 REFERENCES context(tid);")
+	a := newClient(t, "A", pg, "DEFAULT 1")
+	a.legacyTidForeignKeys()
+
+	a.exec("INSERT INTO context (title, uuid) VALUES ('old', 'old-1'), ('other', 'other-1');")
+	a.exec("INSERT INTO task (title, note, added, context_uuid) VALUES ('moved', 'v1', datetime('now'), 'old-1');")
+	a.sync()
+	server("UPDATE task SET context_tid=(SELECT tid FROM context WHERE uuid='old-1') WHERE title='moved';") // as older builds push it
+
+	server("UPDATE task SET context_uuid='other-1', modified=now() WHERE title='moved';")
+	a.sync()
+	a.exec("UPDATE context SET deleted=true, modified=datetime('now') WHERE uuid='old-1';")
+	a.sync()
+	server("UPDATE task SET note='from the phone', modified=now() WHERE title='moved';")
+	log := a.sync()
+	if strings.Contains(log, "**Error**") || a.notes()["moved"] != "from the phone" {
+		t.Errorf("the edit did not arrive; A has %v\n%s", a.notes(), log)
 	}
 }
 
