@@ -2471,3 +2471,7 @@ repositories:
   "none"), the drop (63 ms), a new client pulling everything, and an old build
   after each, which stops with an error and changes nothing. Not tried: the
   real server, and VimNotes itself, whose code names neither column.
+- **The sync tests run on Postgres 18 (2026-12-28).** The server runs 18.4, and
+  CLAUDE.md named Homebrew's `postgresql@17`, whose `pg_dump` refuses a newer
+  server. With `postgresql@18` (18.7) installed, the 27 tests in
+  `internal/sync` pass; only the version named in CLAUDE.md changed.
